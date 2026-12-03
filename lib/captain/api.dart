@@ -1,0 +1,166 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+const String kCallsApi = 'https://www.wizzride.com/app/api/calls-v1';
+
+/// An error from the server ({success:false, error:{code,message}}) or the network.
+class ApiException implements Exception {
+  ApiException(this.code, this.message, [this.status = 0]);
+  final String code;
+  final String message;
+  final int status;
+
+  bool get loggedOut => status == 401;
+
+  @override
+  String toString() => '$code: $message';
+}
+
+class Driver {
+  Driver(this.id, this.firstName, this.lastName);
+  factory Driver.fromJson(Map<String, dynamic> j) =>
+      Driver((j['id'] as num).toInt(), '${j['first_name'] ?? ''}'.trim(), '${j['last_name'] ?? ''}'.trim());
+
+  final int id;
+  final String firstName;
+  final String lastName;
+
+  String get fullName => '$firstName $lastName'.trim();
+  String get initials =>
+      [firstName, lastName].where((s) => s.isNotEmpty).map((s) => s[0].toUpperCase()).take(2).join();
+}
+
+/// Minimal key-value store so tests can run without the platform plugin.
+abstract class TokenStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+class SecureTokenStore implements TokenStore {
+  static const _s = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
+  @override
+  Future<String?> read(String key) => _s.read(key: key);
+  @override
+  Future<void> write(String key, String value) => _s.write(key: key, value: value);
+  @override
+  Future<void> delete(String key) => _s.delete(key: key);
+}
+
+class Api {
+  Api({http.Client? client, TokenStore? store, this.base = kCallsApi})
+      : _http = client ?? http.Client(),
+        _store = store ?? SecureTokenStore();
+
+  final http.Client _http;
+  final TokenStore _store;
+  final String base;
+  String? _token;
+
+  /// Set when the server ended the session (e.g. SESSION_ENDED), so the login screen can say why.
+  String? logoutReason;
+
+  Future<String?> get token async => _token ??= await _store.read('token');
+
+  /// A random id for this install, sent at login (one phone per driver).
+  Future<String> deviceId() async {
+    var id = await _store.read('device_id');
+    if (id == null) {
+      final r = Random.secure();
+      id = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      await _store.write('device_id', id);
+    }
+    return id;
+  }
+
+  Future<Map<String, dynamic>> _send(String method, String path, [Map<String, dynamic>? body]) async {
+    final t = await token;
+    final headers = {
+      'Accept': 'application/json',
+      if (body != null) 'Content-Type': 'application/json',
+      if (t != null) 'Authorization': 'Bearer $t',
+    };
+    final uri = Uri.parse('$base$path');
+    http.Response res;
+    try {
+      res = await (method == 'GET'
+              ? _http.get(uri, headers: headers)
+              : _http.post(uri, headers: headers, body: jsonEncode(body ?? {})))
+          .timeout(const Duration(seconds: 20));
+    } on SocketException {
+      throw ApiException('NO_INTERNET', 'No internet.');
+    } on TimeoutException {
+      throw ApiException('NO_INTERNET', 'No internet.');
+    } on http.ClientException {
+      throw ApiException('NO_INTERNET', 'No internet.');
+    }
+
+    Map<String, dynamic> json;
+    try {
+      json = jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw ApiException('BAD_RESPONSE', 'Something went wrong.', res.statusCode);
+    }
+    if (json['success'] == true) return (json['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final err = (json['error'] as Map?) ?? {};
+    final e = ApiException('${err['code'] ?? 'ERROR'}', '${err['message'] ?? 'Something went wrong.'}', res.statusCode);
+    if (e.loggedOut && t != null) {
+      logoutReason = e.code;
+      await _clearToken();
+    }
+    throw e;
+  }
+
+  Future<void> _clearToken() async {
+    _token = null;
+    await _store.delete('token');
+    await _store.delete('driver');
+  }
+
+  Future<void> requestOtp(String phone) => _send('POST', '/auth/driver/otp', {'phone': phone});
+
+  Future<Driver> verifyOtp(String phone, String otp) async {
+    final data = await _send('POST', '/auth/driver/verify', {'phone': phone, 'otp': otp, 'device_id': await deviceId()});
+    _token = data['token'] as String;
+    await _store.write('token', _token!);
+    return _saveDriver(data);
+  }
+
+  Future<Driver> _saveDriver(Map<String, dynamic> data) async {
+    final j = (data['driver'] as Map).cast<String, dynamic>();
+    await _store.write('driver', jsonEncode(j));
+    return Driver.fromJson(j);
+  }
+
+  /// The driver saved at the last successful check, for when the phone is offline.
+  Future<Driver?> savedDriver() async {
+    final s = await _store.read('driver');
+    return (s == null || await token == null) ? null : Driver.fromJson(jsonDecode(s) as Map<String, dynamic>);
+  }
+
+  /// The logged-in driver, or null if there's no valid session. Offline: the saved driver.
+  Future<Driver?> me() async {
+    if (await token == null) return null;
+    try {
+      return _saveDriver(await _send('GET', '/auth/me'));
+    } on ApiException catch (e) {
+      if (e.code == 'NO_INTERNET') return savedDriver();
+      if (e.loggedOut || e.status == 403) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> logout() async {
+    try {
+      await _send('POST', '/auth/logout');
+    } on ApiException {
+      // Logged out locally either way.
+    }
+    await _clearToken();
+  }
+}

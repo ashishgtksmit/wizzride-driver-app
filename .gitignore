@@ -60,3 +60,4 @@ Runner 20*/
 debug-info/
 _to_delete/
 *.png.bak
+tool/captain_check.log
