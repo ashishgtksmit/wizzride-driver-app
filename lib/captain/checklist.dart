@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -133,14 +135,17 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
     setState(() => _busy = true);
     final faces = await c.capture.countFaces(photo).catchError((_) => 0);
     if (faces != 1) return _done('err_FACE_NOT_CLEAR');
-    final embedding = await c.capture.faceEmbedding(photo);
-    final refs = <List<double>>[]; // first selfie only: compared with the profile/licence photo
-    for (final url in c.state?.faceRefs ?? const <String>[]) {
-      final bytes = await c.api.download(url);
-      final e = bytes == null ? null : await c.capture.faceEmbedding(bytes);
-      if (e != null) refs.add(e);
-    }
-    Future<String?> send(bool accept) => c.act(() => c.api.selfie(photo, faces, embedding: embedding, refs: refs, accept: accept));
+    // Liveness: a printed photo or a still screen can't turn its head. Random side, so a fixed video fits less often.
+    final side = math.Random().nextBool() ? 'left' : 'right';
+    setState(() => _busy = false);
+    if (!mounted) return;
+    final turned = await c.capture.photo(context, selfie: true, hintKey: 'hint_turn_$side');
+    if (turned == null || !mounted) return;
+    setState(() => _busy = true);
+    final yaw = await c.capture.faceYaw(turned).catchError((_) => null);
+    // shortcut: checks the turn size, not its direction (front cameras mirror); AWS Face Liveness if spoofs appear
+    if (yaw == null || yaw.abs() < 20) return _done('err_TURN_NOT_SEEN');
+    Future<String?> send(bool accept) => c.act(() => c.api.selfie(photo, faces, accept: accept));
     var err = await send(false);
     if (err == 'err_FACE_MISMATCH' && mounted) {
       setState(() => _busy = false);

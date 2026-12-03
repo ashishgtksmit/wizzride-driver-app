@@ -8,13 +8,12 @@ import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'face.dart';
 import 'i18n.dart';
 import 'theme.dart';
 
 /// Camera, on-phone AI and location, behind plain functions so tests can swap them.
 class Capture {
-  const Capture({required this.photo, required this.countFaces, required this.readText, required this.location, required this.faceEmbedding});
+  const Capture({required this.photo, required this.countFaces, required this.readText, required this.location, required this.faceYaw});
 
   /// Live camera only (no gallery). Null if the driver backs out.
   final Future<Uint8List?> Function(BuildContext context, {required bool selfie, required String hintKey}) photo;
@@ -25,8 +24,8 @@ class Capture {
   /// All text read from a photo (ML Kit, on the phone).
   final Future<String> Function(Uint8List jpeg) readText;
 
-  /// The face as 128 numbers for the server's face match (on-phone model), or null if it can't be read.
-  final Future<List<double>?> Function(Uint8List image) faceEmbedding;
+  /// How far the one face in the photo is turned left/right, in degrees (ML Kit), or null unless exactly one face.
+  final Future<double?> Function(Uint8List jpeg) faceYaw;
 
   /// Current position, or null if not allowed / not found quickly.
   final Future<(double, double)?> Function() location;
@@ -52,13 +51,15 @@ class Capture {
             await r.close();
           }
         }),
-        faceEmbedding: (image) async {
+        faceYaw: (jpeg) => _withFile(jpeg, (path) async {
+          final d = FaceDetector(options: FaceDetectorOptions(performanceMode: FaceDetectorMode.accurate));
           try {
-            return await _withFile(image, (path) => FaceEmbedder.embed(path, image));
-          } catch (_) {
-            return null; // the server saves the selfie as "unchecked"; never blocks the driver
+            final faces = await d.processImage(InputImage.fromFilePath(path));
+            return faces.length == 1 ? faces.single.headEulerAngleY : null;
+          } finally {
+            await d.close();
           }
-        },
+        }),
         location: () async {
           try {
             var p = await Geolocator.checkPermission();
