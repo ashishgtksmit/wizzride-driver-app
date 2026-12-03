@@ -40,7 +40,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final lang = Lang();
-    final api = Api(client: fakeServer(), store: MemoryStore(), base: 'https://x');
+    final api = Api(client: fakeServer(), store: MemoryStore(), base: 'https://x', captainBase: 'https://x');
     await tester.pumpWidget(CaptainApp(api: api, lang: lang));
     await tester.pumpAndSettle();
 
@@ -62,23 +62,54 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('otp')), '123456');
     await shot('05-home');
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await shot('06-home-trip');
     await tester.tap(find.byKey(const Key('tab_passengers')));
-    await shot('06-passengers');
+    await shot('07-passengers');
+    await tester.tap(find.byKey(const Key('board_AB1234')));
+    await shot('08-board-sheet');
+    await tester.tapAt(const Offset(20, 60)); // close the sheet
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drop_CD5678')));
+    await shot('09-drop-rating');
+    await tester.tap(find.byKey(const Key('star_4')));
+    await shot('10-drop-rating-4');
+    await tester.tapAt(const Offset(20, 60));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('call_AB1234')));
+    await tester.pump();
+    await shot('11-calling');
+    await tester.tap(find.byKey(const Key('no_show_AB1234')));
+    await shot('12-no-show-confirm');
+    await tester.tap(find.text(kStrings['en']!['cancel']!));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tab_menu')));
-    await shot('07-menu');
-    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
-    await shot('08-menu-bottom');
+    await shot('13-menu');
 
     await lang.set('hi');
-    await shot('09-menu-hindi');
+    await tester.tap(find.byKey(const Key('tab_passengers')));
+    await shot('14-passengers-hindi');
     await tester.tap(find.byKey(const Key('tab_home')));
-    await shot('10-home-hindi');
+    await shot('15-home-hindi');
     await lang.set('ne');
-    await shot('11-home-nepali');
+    await tester.tap(find.byKey(const Key('tab_passengers')));
+    await shot('16-passengers-nepali');
     await lang.set('en');
+    await tester.tap(find.byKey(const Key('tab_home')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('sos')));
     await tester.pump();
-    await shot('12-sos-coming-soon');
+    await shot('17-sos-coming-soon');
+  });
+
+  testWidgets('no trip right now', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final api = Api(client: fakeServer(noTrip: true), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang()));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('../tool/shots/18-home-no-trip.png'));
   });
 }

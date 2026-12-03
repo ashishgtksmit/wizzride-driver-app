@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 const String kCallsApi = 'https://www.wizzride.com/app/api/calls-v1';
+const String kCaptainApi = 'https://www.wizzride.com/app/api/captain-v1';
 
 /// An error from the server ({success:false, error:{code,message}}) or the network.
 class ApiException implements Exception {
@@ -35,6 +36,31 @@ class Driver {
       [firstName, lastName].where((s) => s.isNotEmpty).map((s) => s[0].toUpperCase()).take(2).join();
 }
 
+/// One passenger on today's trip. The server never sends phone numbers.
+class Passenger {
+  Passenger(this.json);
+  final Map<String, dynamic> json;
+
+  String get pnr => json['pnr'] as String;
+  String get name => json['name'] as String? ?? '';
+  String get seat => json['seat'] as String? ?? '';
+  String get pickup => json['pickup'] as String? ?? '';
+  String get drop => json['drop'] as String? ?? '';
+  String get time => json['time'] as String? ?? '';
+  String get status => json['status'] as String? ?? 'waiting'; // waiting | boarded | dropped
+  double? get rating => (json['rating'] as num?)?.toDouble();
+}
+
+class Today {
+  Today(Map<String, dynamic> j)
+      : trip = (j['trip'] as Map?)?.cast<String, dynamic>(),
+        passengers = [for (final p in (j['passengers'] as List? ?? [])) Passenger((p as Map).cast<String, dynamic>())];
+
+  /// route, from, to, departure, total, boarded, dropped — or null when there's no trip now.
+  final Map<String, dynamic>? trip;
+  final List<Passenger> passengers;
+}
+
 /// Minimal key-value store so tests can run without the platform plugin.
 abstract class TokenStore {
   Future<String?> read(String key);
@@ -53,13 +79,14 @@ class SecureTokenStore implements TokenStore {
 }
 
 class Api {
-  Api({http.Client? client, TokenStore? store, this.base = kCallsApi})
+  Api({http.Client? client, TokenStore? store, this.base = kCallsApi, this.captainBase = kCaptainApi})
       : _http = client ?? http.Client(),
         _store = store ?? SecureTokenStore();
 
   final http.Client _http;
   final TokenStore _store;
   final String base;
+  final String captainBase;
   String? _token;
 
   /// Set when the server ended the session (e.g. SESSION_ENDED), so the login screen can say why.
@@ -78,14 +105,14 @@ class Api {
     return id;
   }
 
-  Future<Map<String, dynamic>> _send(String method, String path, [Map<String, dynamic>? body]) async {
+  Future<Map<String, dynamic>> _send(String method, String path, [Map<String, dynamic>? body, String? root]) async {
     final t = await token;
     final headers = {
       'Accept': 'application/json',
       if (body != null) 'Content-Type': 'application/json',
       if (t != null) 'Authorization': 'Bearer $t',
     };
-    final uri = Uri.parse('$base$path');
+    final uri = Uri.parse('${root ?? base}$path');
     http.Response res;
     try {
       res = await (method == 'GET'
@@ -163,4 +190,12 @@ class Api {
     }
     await _clearToken();
   }
+
+  // Today's trip (captain-v1)
+  Future<Today> today() async => Today(await _send('GET', '/trips/today', null, captainBase));
+  Future<void> board(String pnrOrQr) => _send('POST', '/trips/board', {'pnr': pnrOrQr}, captainBase);
+  Future<void> drop(String pnr, int rating, String comments) =>
+      _send('POST', '/trips/drop', {'pnr': pnr, 'rating': rating, 'comments': comments}, captainBase);
+  Future<void> noShow(String pnr) => _send('POST', '/trips/no-show', {'pnr': pnr}, captainBase);
+  Future<void> call(String pnr) => _send('POST', '/trips/call', {'pnr': pnr}, captainBase);
 }

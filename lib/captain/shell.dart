@@ -5,6 +5,7 @@ import 'api.dart';
 import 'i18n.dart';
 import 'login_screen.dart';
 import 'theme.dart';
+import 'trips.dart';
 
 /// The 5 tabs with the floating SOS and voice buttons (approved design).
 class Shell extends StatefulWidget {
@@ -31,26 +32,41 @@ const _tabs = [
   _Tab('tab_menu', Icons.menu_rounded),
 ];
 
-void comingSoon(BuildContext context) => ScaffoldMessenger.of(context)
-  ..hideCurrentSnackBar()
-  // Right margin keeps the message clear of the SOS and voice buttons.
-  ..showSnackBar(SnackBar(content: Text(context.t('coming_soon')), margin: const EdgeInsets.fromLTRB(16, 0, 104, 16)));
+void comingSoon(BuildContext context) => showMessage(context, context.t('coming_soon'));
 
 class _ShellState extends State<Shell> {
   int _index = 0;
+  late final TripController _trips;
+
+  @override
+  void initState() {
+    super.initState();
+    _trips = TripController(widget.api, widget.onLoggedOut)..refresh(); // no listeners yet, so safe here
+  }
+
+  @override
+  void dispose() {
+    _trips.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      _HomeTab(driver: widget.driver),
-      const _Placeholder(icon: Icons.people_outline_rounded, titleKey: 'tab_passengers'),
-      const _Placeholder(icon: Icons.sensors_rounded, titleKey: 'tab_wall'),
-      const _Placeholder(icon: Icons.star_outline_rounded, titleKey: 'tab_ratings'),
-      _MenuTab(api: widget.api, driver: widget.driver, onLoggedOut: widget.onLoggedOut),
-    ];
     return Scaffold(
       body: Stack(children: [
-        SafeArea(bottom: false, child: IndexedStack(index: _index, children: pages)),
+        SafeArea(
+          bottom: false,
+          child: ListenableBuilder(
+            listenable: _trips, // rebuild the tabs when the trip changes
+            builder: (context, _) => IndexedStack(index: _index, children: [
+              _HomeTab(driver: widget.driver, trips: _trips, onViewPassengers: () => setState(() => _index = 1)),
+              PassengersTab(trips: _trips),
+              const _Placeholder(icon: Icons.sensors_rounded, titleKey: 'tab_wall'),
+              const _Placeholder(icon: Icons.star_outline_rounded, titleKey: 'tab_ratings'),
+              _MenuTab(api: widget.api, driver: widget.driver, onLoggedOut: widget.onLoggedOut),
+            ]),
+          ),
+        ),
         Positioned(right: 16, bottom: 16, child: _FloatingButtons()),
       ]),
       bottomNavigationBar: _NavBar(index: _index, onTap: (i) => setState(() => _index = i)),
@@ -183,8 +199,10 @@ class _RoundButton extends StatelessWidget {
 }
 
 class _HomeTab extends StatefulWidget {
-  const _HomeTab({required this.driver});
+  const _HomeTab({required this.driver, required this.trips, required this.onViewPassengers});
   final Driver driver;
+  final TripController trips;
+  final VoidCallback onViewPassengers;
 
   @override
   State<_HomeTab> createState() => _HomeTabState();
@@ -199,7 +217,10 @@ class _HomeTabState extends State<_HomeTab> {
     final lang = LangScope.of(context).value;
     final date = DateFormat('EEEE · d MMMM', lang).format(DateTime.now());
     final name = widget.driver.firstName.isEmpty ? 'Captain' : widget.driver.firstName;
-    return ListView(
+    return RefreshIndicator(
+      color: C.cyan,
+      onRefresh: widget.trips.refresh,
+      child: ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 180),
       children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -229,14 +250,9 @@ class _HomeTabState extends State<_HomeTab> {
           ),
         ]),
         const SizedBox(height: 16),
-        CardBox(
-          child: Row(children: [
-            const Icon(Icons.construction_rounded, color: C.deepCyan),
-            const SizedBox(width: 12),
-            Expanded(child: Text(context.t('coming_soon'), style: tt.bodyLarge)),
-          ]),
-        ),
+        TripCard(trips: widget.trips, onViewPassengers: widget.onViewPassengers),
       ],
+      ),
     );
   }
 }
