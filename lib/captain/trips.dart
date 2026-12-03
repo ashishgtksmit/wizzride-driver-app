@@ -74,7 +74,7 @@ class TripCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final trip = trips.today?.trip;
+    final trip = trips.today?.current;
     final label = tt.labelMedium?.copyWith(color: Colors.white54, letterSpacing: 1.2, fontWeight: FontWeight.w700);
     final white = tt.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w700);
 
@@ -96,15 +96,15 @@ class TripCard extends StatelessWidget {
         ),
       ]);
     } else {
-      final total = (trip['total'] as num).toInt();
-      final boarded = (trip['boarded'] as num).toInt();
+      final total = trip.total;
+      final boarded = trip.boarded;
       body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(child: Text('${trip['from']}', style: tt.headlineSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800))),
+          Expanded(child: Text(trip.from, style: tt.headlineSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800))),
           const Icon(Icons.arrow_forward_rounded, color: C.cyan),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('${trip['to']}',
+            child: Text(trip.to,
                 textAlign: TextAlign.end, style: tt.headlineSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
           ),
         ]),
@@ -114,15 +114,15 @@ class TripCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(context.t('departure'), style: label),
               const SizedBox(height: 4),
-              Text('${trip['departure']}', style: white),
+              Text(trip.departure, style: white),
             ]),
           ),
-          if ('${trip['route']}'.isNotEmpty)
+          if (trip.title.isNotEmpty)
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(context.t('route'), style: label),
                 const SizedBox(height: 4),
-                Text('${trip['route']}', style: white),
+                Text(trip.title, style: white, maxLines: 2, overflow: TextOverflow.ellipsis),
               ]),
             ),
         ]),
@@ -158,7 +158,8 @@ class TripCard extends StatelessWidget {
         Row(children: [
           const Icon(Icons.near_me_outlined, color: Colors.white54, size: 20),
           const SizedBox(width: 8),
-          Text(context.t('todays_trip'), style: label),
+          Expanded(child: Text(context.t('todays_trip'), style: label)),
+          if (trip != null) TypeBadge(type: trip.type, dark: true),
         ]),
         const SizedBox(height: 16),
         body,
@@ -214,6 +215,26 @@ class PassengersTab extends StatelessWidget {
   }
 
   Future<void> _drop(BuildContext context, Passenger p) async {
+    if (p.type != 'wizzshare') {
+      // Only WizzShare uses the rating as the drop (old rule); others just confirm.
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(c.t('drop_confirm', {'name': p.name})),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.t('cancel'))),
+            FilledButton(
+              key: const Key('drop_ok'),
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(c.t('drop')),
+            ),
+          ],
+        ),
+      );
+      if (ok == true && context.mounted) await _do(context, () => trips.api.drop(p.pnr, 0, ''));
+      return;
+    }
     final r = await showModalBottomSheet<(int, String)>(
       context: context,
       isScrollControlled: true,
@@ -226,8 +247,8 @@ class PassengersTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final list = trips.today?.passengers ?? [];
-    final trip = trips.today?.trip;
+    final all = trips.today?.trips ?? [];
+    final boarded = all.fold<int>(0, (n, t) => n + t.boarded), total = all.fold<int>(0, (n, t) => n + t.total);
     return RefreshIndicator(
       color: C.cyan,
       onRefresh: trips.refresh,
@@ -236,18 +257,14 @@ class PassengersTab extends StatelessWidget {
         children: [
           Row(children: [
             Expanded(child: Text(context.t('tab_passengers'), style: tt.headlineMedium?.copyWith(fontWeight: FontWeight.w800))),
-            if (trip != null)
-              Text(context.t('boarded_of', {'n': '${trip['boarded']}', 't': '${trip['total']}'}),
+            if (total > 0)
+              Text(context.t('boarded_of', {'n': '$boarded', 't': '$total'}),
                   style: tt.titleMedium?.copyWith(color: C.deepCyan, fontWeight: FontWeight.w700)),
           ]),
-          if (trip != null) ...[
-            const SizedBox(height: 4),
-            Text('${trip['from']} → ${trip['to']} · ${trip['departure']}', style: tt.bodyLarge?.copyWith(color: C.muted)),
-          ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           if (trips.today == null && trips.errorKey == null)
             const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: C.cyan)))
-          else if (list.isEmpty)
+          else if (all.isEmpty)
             CardBox(
               child: Column(children: [
                 const Icon(Icons.event_seat_outlined, size: 44, color: C.deepCyan),
@@ -261,15 +278,29 @@ class PassengersTab extends StatelessWidget {
               ]),
             )
           else
-            for (final p in list) ...[
-              _PassengerCard(
-                p: p,
-                onBoard: () => _board(context),
-                onCall: () => _do(context, () => trips.api.call(p.pnr), doneKey: 'calling'),
-                onNoShow: () => _noShow(context, p),
-                onDrop: () => _drop(context, p),
+            for (final t in all) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+                child: Row(children: [
+                  TypeBadge(type: t.type),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('${t.title.isEmpty ? '${t.from} → ${t.to}' : t.title} · ${t.departure}',
+                        style: tt.bodyLarge?.copyWith(color: C.muted, fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ),
+                ]),
               ),
-              const SizedBox(height: 12),
+              for (final p in t.passengers) ...[
+                _PassengerCard(
+                  p: p,
+                  canBoard: t.canBoard,
+                  onBoard: () => _board(context),
+                  onCall: () => _do(context, () => trips.api.call(p.pnr), doneKey: 'calling'),
+                  onNoShow: () => _noShow(context, p),
+                  onDrop: () => _drop(context, p),
+                ),
+                const SizedBox(height: 12),
+              ],
             ],
         ],
       ),
@@ -277,9 +308,31 @@ class PassengersTab extends StatelessWidget {
   }
 }
 
+/// Small coloured label: WizzShare / WizzBlack / Sightseeing.
+class TypeBadge extends StatelessWidget {
+  const TypeBadge({super.key, required this.type, this.dark = false});
+  final String type;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (type) { 'wizzblack' => dark ? Colors.white : C.ink, 'sightseeing' => C.green, _ => C.deepCyan };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: dark ? Colors.white12 : color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(context.t('type_$type'),
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(color: dark ? C.cyan : color, fontWeight: FontWeight.w800)),
+    );
+  }
+}
+
 class _PassengerCard extends StatelessWidget {
-  const _PassengerCard({required this.p, required this.onBoard, required this.onCall, required this.onNoShow, required this.onDrop});
+  const _PassengerCard({required this.p, required this.canBoard, required this.onBoard, required this.onCall, required this.onNoShow, required this.onDrop});
   final Passenger p;
+  final bool canBoard;
   final VoidCallback onBoard, onCall, onNoShow, onDrop;
 
   @override
@@ -345,7 +398,13 @@ class _PassengerCard extends StatelessWidget {
         ]),
         if (p.status != 'dropped') ...[
           const SizedBox(height: 14),
-          if (p.status == 'waiting') ...[
+          if (!canBoard)
+            Row(children: [
+              action('call', Icons.call_outlined, onCall),
+              const SizedBox(width: 8),
+              action('no_show', Icons.person_off_outlined, onNoShow),
+            ])
+          else if (p.status == 'waiting') ...[
             Row(children: [action('board', Icons.qr_code_scanner_rounded, onBoard, primary: true)]),
             const SizedBox(height: 8),
             Row(children: [

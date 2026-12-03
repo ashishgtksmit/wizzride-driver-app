@@ -49,16 +49,36 @@ class Passenger {
   String get time => json['time'] as String? ?? '';
   String get status => json['status'] as String? ?? 'waiting'; // waiting | boarded | dropped
   double? get rating => (json['rating'] as num?)?.toDouble();
+  String get type => json['type'] as String? ?? 'wizzshare';
+}
+
+/// One trip today: a WizzShare run, a WizzBlack booking, or a sightseeing departure/booking.
+class Trip {
+  Trip(Map<String, dynamic> j)
+      : json = j,
+        passengers = [for (final p in (j['passengers'] as List? ?? [])) Passenger((p as Map).cast<String, dynamic>())];
+  final Map<String, dynamic> json;
+  final List<Passenger> passengers;
+
+  String get key => json['key'] as String;
+  String get type => json['type'] as String? ?? 'wizzshare'; // wizzshare | wizzblack | sightseeing
+  String get title => json['title'] as String? ?? '';
+  String get from => json['from'] as String? ?? '';
+  String get to => json['to'] as String? ?? '';
+  String get departure => json['departure'] as String? ?? '';
+  int get total => (json['total'] as num? ?? 0).toInt();
+  int get boarded => (json['boarded'] as num? ?? 0).toInt();
+  int get dropped => (json['dropped'] as num? ?? 0).toInt();
+  bool get canBoard => json['can_board'] as bool? ?? true;
+  bool get done => total > 0 && dropped == total;
 }
 
 class Today {
-  Today(Map<String, dynamic> j)
-      : trip = (j['trip'] as Map?)?.cast<String, dynamic>(),
-        passengers = [for (final p in (j['passengers'] as List? ?? [])) Passenger((p as Map).cast<String, dynamic>())];
+  Today(Map<String, dynamic> j) : trips = [for (final t in (j['trips'] as List? ?? [])) Trip((t as Map).cast<String, dynamic>())];
+  final List<Trip> trips;
 
-  /// route, from, to, departure, total, boarded, dropped — or null when there's no trip now.
-  final Map<String, dynamic>? trip;
-  final List<Passenger> passengers;
+  /// The trip to show on Home: the first one not finished yet.
+  Trip? get current => trips.where((t) => !t.done).firstOrNull ?? trips.lastOrNull;
 }
 
 /// Minimal key-value store so tests can run without the platform plugin.

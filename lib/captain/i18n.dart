@@ -5,6 +5,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// (checked by test/captain_test.dart).
 const Map<String, Map<String, String>> kStrings = {
   'en': {
+    'type_wizzshare': 'WizzShare',
+    'type_wizzblack': 'WizzBlack',
+    'type_sightseeing': 'Sightseeing',
+    'drop_confirm': 'Mark {name} as dropped?',
+    'err_TOO_EARLY': 'You can call the passenger from 90 minutes before pickup.',
+    'err_NOT_SUPPORTED': 'This is not used for this trip.',
     'todays_trip': "TODAY'S TRIP",
     'no_trip': 'No trip right now',
     'no_trip_sub': 'Your next trip shows here 90 minutes before departure.',
@@ -92,6 +98,12 @@ const Map<String, Map<String, String>> kStrings = {
     'cancel': 'Cancel',
   },
   'hi': {
+    'type_wizzshare': 'विज़शेयर',
+    'type_wizzblack': 'विज़ब्लैक',
+    'type_sightseeing': 'साइटसीइंग',
+    'drop_confirm': '{name} को उतरा हुआ मार्क करें?',
+    'err_TOO_EARLY': 'पिकअप से 90 मिनट पहले से यात्री को कॉल कर सकते हैं।',
+    'err_NOT_SUPPORTED': 'यह इस ट्रिप के लिए नहीं है।',
     'todays_trip': 'आज की ट्रिप',
     'no_trip': 'अभी कोई ट्रिप नहीं',
     'no_trip_sub': 'आपकी अगली ट्रिप निकलने से 90 मिनट पहले यहाँ दिखेगी।',
@@ -179,6 +191,12 @@ const Map<String, Map<String, String>> kStrings = {
     'cancel': 'रद्द करें',
   },
   'ne': {
+    'type_wizzshare': 'विजसेयर',
+    'type_wizzblack': 'विजब्ल्याक',
+    'type_sightseeing': 'साइटसिइङ',
+    'drop_confirm': '{name} लाई झरेको भनी चिन्ह लगाउने?',
+    'err_TOO_EARLY': 'पिकअपभन्दा ९० मिनेट अघिदेखि यात्रुलाई कल गर्न सकिन्छ।',
+    'err_NOT_SUPPORTED': 'यो यात्राको लागि यो प्रयोग हुँदैन।',
     'todays_trip': 'आजको यात्रा',
     'no_trip': 'अहिले कुनै यात्रा छैन',
     'no_trip_sub': 'तपाईंको अर्को यात्रा प्रस्थानभन्दा ९० मिनेट अघि यहाँ देखिन्छ।',

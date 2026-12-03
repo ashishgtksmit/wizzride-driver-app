@@ -76,9 +76,13 @@ void main() {
     await shot('10-drop-rating-4');
     await tester.tapAt(const Offset(20, 60));
     await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+    await shot('11-passengers-wizzblack-sightseeing');
+    await tester.drag(find.byType(ListView).first, const Offset(0, 900));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('call_AB1234')));
     await tester.pump();
-    await shot('11-calling');
+    await shot('11b-calling');
     await tester.tap(find.byKey(const Key('no_show_AB1234')));
     await shot('12-no-show-confirm');
     await tester.tap(find.text(kStrings['en']!['cancel']!));

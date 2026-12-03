@@ -33,10 +33,18 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false}) {
   final passengers = noTrip
       ? <Map<String, dynamic>>[]
       : [
-          {'pnr': 'AB1234', 'name': 'Ravi Kumar', 'seat': '3', 'pickup': 'NJP Station', 'drop': 'Gangtok', 'time': '07:30 AM', 'status': 'waiting', 'rating': 4.6},
-          {'pnr': 'CD5678', 'name': 'Mina Rai', 'seat': '4', 'pickup': 'Sevoke Road', 'drop': 'Ranipool', 'time': '07:45 AM', 'status': 'boarded', 'rating': null},
-          {'pnr': 'EF9012', 'name': 'Tenzing Bhutia', 'seat': '5', 'pickup': 'Siliguri', 'drop': 'Gangtok', 'time': '07:50 AM', 'status': 'dropped', 'rating': 4.9},
+          {'type': 'wizzshare', 'pnr': 'AB1234', 'name': 'Ravi Kumar', 'seat': '3', 'pickup': 'NJP Station', 'drop': 'Gangtok', 'time': '07:30 AM', 'status': 'waiting', 'rating': 4.6},
+          {'type': 'wizzshare', 'pnr': 'CD5678', 'name': 'Mina Rai', 'seat': '4', 'pickup': 'Sevoke Road', 'drop': 'Ranipool', 'time': '07:45 AM', 'status': 'boarded', 'rating': null},
+          {'type': 'wizzshare', 'pnr': 'EF9012', 'name': 'Tenzing Bhutia', 'seat': '5', 'pickup': 'Siliguri', 'drop': 'Gangtok', 'time': '07:50 AM', 'status': 'dropped', 'rating': 4.9},
+          {'type': 'wizzblack', 'pnr': 'F123456', 'name': 'Sonam Lepcha', 'seat': '3', 'pickup': 'Bagdogra Airport', 'drop': 'MG Marg', 'time': '01:15 PM', 'status': 'waiting', 'rating': null},
+          {'type': 'sightseeing', 'pnr': 'SSG-1001', 'name': 'Priya Sharma', 'seat': '2', 'pickup': 'MG Marg Taxi Stand', 'drop': 'Tsomgo Lake', 'time': '05:30 PM', 'status': 'waiting', 'rating': null},
         ];
+  Map<String, dynamic> trip(String key, String type, String title, String from, String to) {
+    final ps = passengers.where((p) => p['type'] == type).toList();
+    final n = (List<String> s) => ps.where((p) => s.contains(p['status'])).length;
+    return {'key': key, 'type': type, 'title': title, 'from': from, 'to': to, 'departure': ps.first['time'],
+            'total': ps.length, 'boarded': n(['boarded', 'dropped']), 'dropped': n(['dropped']), 'can_board': type != 'sightseeing', 'passengers': ps};
+  }
   Map<String, dynamic> find(String pnr) => passengers.firstWhere((p) => p['pnr'] == pnr.toUpperCase());
   return MockClient((req) async {
     log?.add(req);
@@ -52,13 +60,14 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false}) {
       case '/auth/logout':
         return ok({'logged_out': true});
       case '/trips/today':
-        final n = (List<String> s) => passengers.where((p) => s.contains(p['status'])).length;
         return ok({
-          'trip': passengers.isEmpty
-              ? null
-              : {'type': 'wizzshare', 'route': 'SLG-GTK', 'from': 'Siliguri', 'to': 'Gangtok', 'departure': '07:30 AM',
-                 'total': passengers.length, 'boarded': n(['boarded', 'dropped']), 'dropped': n(['dropped'])},
-          'passengers': passengers,
+          'trips': passengers.isEmpty
+              ? []
+              : [
+                  trip('wizzshare', 'wizzshare', 'SLG-GTK', 'Siliguri', 'Gangtok'),
+                  trip('wizzblack:F123456', 'wizzblack', 'Innova', 'Bagdogra', 'Gangtok'),
+                  trip('sightseeing:d7', 'sightseeing', 'Tsomgo Lake & Baba Mandir', 'MG Marg Taxi Stand', 'Tsomgo Lake'),
+                ],
         });
       case '/trips/board':
         if (!passengers.any((p) => p['pnr'] == '${body['pnr']}'.toUpperCase())) return fail('NOT_ON_YOUR_TRIP', 404);
@@ -187,7 +196,7 @@ void main() {
     await tester.tap(find.byKey(const Key('pnr_ok')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('board_AB1234')), findsNothing);
-    expect(find.text('3 of 3'), findsOneWidget);
+    expect(find.text('3 of 5'), findsOneWidget); // all trips today
 
     await tester.tap(find.byKey(const Key('call_AB1234')));
     await tester.pumpAndSettle();
@@ -201,6 +210,30 @@ void main() {
     await tester.tap(find.byKey(const Key('rate_save')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drop_AB1234')), findsNothing);
+
+    // WizzBlack: board, then drop with a simple confirm (no rating). Sightseeing: call only.
+    await tester.scrollUntilVisible(find.byKey(const Key('board_F123456')), 300, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.byKey(const Key('board_F123456')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('board_F123456')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('pnr')), 'F123456');
+    await tester.tap(find.byKey(const Key('pnr_ok')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('drop_F123456')), 300, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.byKey(const Key('drop_F123456')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drop_F123456')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('star_5')), findsNothing);
+    await tester.tap(find.byKey(const Key('drop_ok')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drop_F123456')), findsNothing);
+    await tester.scrollUntilVisible(find.byKey(const Key('call_SSG-1001')), 300, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.byKey(const Key('call_SSG-1001')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('board_SSG-1001')), findsNothing);
+    expect(find.text('Sightseeing'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('tab_menu')));
     await tester.pumpAndSettle();
