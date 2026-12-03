@@ -1,0 +1,4 @@
+<resources>
+<!--    <string name="default_notification_channel_id">default_channel</string>-->
+    <string name="normal_notification">normal_notification</string>
+</resources>
