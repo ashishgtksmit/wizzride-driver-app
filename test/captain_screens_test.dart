@@ -154,4 +154,18 @@ void main() {
     await shot('26-home-checklist-nepali');
     await lang.set('en');
   });
+
+  testWidgets('selfie not matched', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final api = Api(client: fakeServer(checklistDone: false), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture(face: -0.5)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open_checklist')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('step_step_selfie')));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('../tool/shots/27-selfie-not-matched.png'));
+  });
 }

@@ -130,11 +130,48 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
   Future<void> _selfie() async {
     final photo = await c.capture.photo(context, selfie: true, hintKey: 'hint_selfie');
     if (photo == null || !mounted) return;
-    await _run(() async {
-      final faces = await c.capture.countFaces(photo);
-      if (faces != 1) return 'err_FACE_NOT_CLEAR';
-      return c.act(() => c.api.selfie(photo, faces));
-    }, doneKey: 'saved');
+    setState(() => _busy = true);
+    final faces = await c.capture.countFaces(photo).catchError((_) => 0);
+    if (faces != 1) return _done('err_FACE_NOT_CLEAR');
+    final embedding = await c.capture.faceEmbedding(photo);
+    final refs = <List<double>>[]; // first selfie only: compared with the profile/licence photo
+    for (final url in c.state?.faceRefs ?? const <String>[]) {
+      final bytes = await c.api.download(url);
+      final e = bytes == null ? null : await c.capture.faceEmbedding(bytes);
+      if (e != null) refs.add(e);
+    }
+    Future<String?> send(bool accept) => c.act(() => c.api.selfie(photo, faces, embedding: embedding, refs: refs, accept: accept));
+    var err = await send(false);
+    if (err == 'err_FACE_MISMATCH' && mounted) {
+      setState(() => _busy = false);
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text(d.t('face_mismatch_title')),
+          content: Text(d.t('err_FACE_MISMATCH')),
+          actions: [
+            TextButton(key: const Key('face_continue'), onPressed: () => Navigator.pop(d, false), child: Text(d.t('continue_unverified'))),
+            FilledButton(
+              key: const Key('face_retake'),
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: () => Navigator.pop(d, true),
+              child: Text(d.t('retake')),
+            ),
+          ],
+        ),
+      );
+      if (go == null || !mounted) return;
+      if (go) return _selfie();
+      setState(() => _busy = true);
+      err = await send(true);
+    }
+    _done(err);
+  }
+
+  void _done(String? err) {
+    if (!mounted) return;
+    setState(() => _busy = false);
+    showMessage(context, context.t(err ?? 'saved'));
   }
 
   Future<void> _vehicle() async {

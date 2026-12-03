@@ -232,8 +232,24 @@ class Api {
 
   // Start checklist + odometer (captain-v1)
   Future<Checklist> checklist() async => Checklist(await _send('GET', '/checklist/today', null, captainBase));
-  Future<Checklist> selfie(Uint8List photo, int faces) async =>
-      Checklist(await _send('POST', '/checklist/selfie', null, captainBase, {'faces': '$faces'}, {'photo': photo}));
+  Future<Checklist> selfie(Uint8List photo, int faces,
+          {List<double>? embedding, List<List<double>> refs = const [], bool accept = false}) async =>
+      Checklist(await _send('POST', '/checklist/selfie', null, captainBase, {
+        'faces': '$faces',
+        if (embedding != null) 'embedding': jsonEncode(embedding),
+        if (refs.isNotEmpty) 'ref_embeddings': jsonEncode(refs),
+        if (accept) 'accept': '1',
+      }, {'photo': photo}));
+
+  /// The driver's own profile/licence photo (URLs come from the server), or null.
+  Future<Uint8List?> download(String url) async {
+    try {
+      final r = await _http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+      return r.statusCode == 200 ? r.bodyBytes : null;
+    } catch (_) {
+      return null;
+    }
+  }
   Future<Checklist> vehicle(Map<String, Uint8List> photos, Map<String, bool> items) async =>
       Checklist(await _send('POST', '/checklist/vehicle', null, captainBase, {'items': jsonEncode(items)}, photos));
   Future<Checklist> skipCamera() async => Checklist(await _send('POST', '/checklist/skip', {}, captainBase));
@@ -265,5 +281,6 @@ class Checklist {
   int? get lastReading => (json['last_reading'] as num?)?.toInt();
   String? get carNumber => (json['car'] as Map?)?['number'] as String?;
   String? get flag => json['flag'] as String?;
+  List<String> get faceRefs => [for (final u in (json['face_refs'] as List?) ?? const []) '$u'];
   int get doneSteps => [selfie, vehicle, start != null].where((d) => d).length;
 }

@@ -32,9 +32,10 @@ http.Response fail(String code, int status, [String? message]) =>
 /// Camera, AI and GPS stand-ins: every photo is a tiny PNG, one face, the odometer reads 52,140.
 final tinyPng = Uint8List.fromList(base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
-Capture fakeCapture({int faces = 1, String text = 'TRIP 0.0\n052140 km\n12:45'}) => Capture(
+Capture fakeCapture({int faces = 1, String text = 'TRIP 0.0\n052140 km\n12:45', double face = 0.5}) => Capture(
       photo: (context, {required selfie, required hintKey}) async => tinyPng,
       countFaces: (_) async => faces,
+      faceEmbedding: (_) async => List.filled(128, face), // a negative [face] = someone else
       readText: (_) async => text,
       location: () async => (27.33, 88.61),
     );
@@ -45,7 +46,7 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
   final cl = <String, dynamic>{
     'day': '2026-12-03', 'car': {'number': 'SK01P1234', 'type': 'Innova'}, 'selfie': checklistDone, 'vehicle': checklistDone,
     'skipped': false, 'can_skip': true, 'odometer_start': checklistDone ? {'reading': 52040} : null, 'odometer_end': null,
-    'last_reading': 52000, 'flag': null,
+    'last_reading': 52000, 'flag': null, 'selfie_match': null, 'face_refs': ['https://x/driverDocs/p.png'],
   };
   Map<String, dynamic> clState() => cl..['ready'] = cl['selfie'] == true && cl['vehicle'] == true && cl['odometer_start'] != null;
   final passengers = noTrip
@@ -90,8 +91,13 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
         });
       case '/checklist/today':
         return ok(clState());
+      case '/driverDocs/p.png':
+        return http.Response.bytes(tinyPng, 200);
       case '/checklist/selfie':
-        cl['selfie'] = true;
+        final f = latin1.decode(req.bodyBytes);
+        final other = f.contains('name="embedding"\r\n\r\n[-');
+        if (other && !f.contains('name="accept"')) return fail('FACE_MISMATCH', 422);
+        cl..['selfie'] = true..['selfie_match'] = other ? 'unverified' : 'new'..['face_refs'] = [];
         return ok(clState());
       case '/checklist/vehicle':
         cl['vehicle'] = true;
@@ -385,6 +391,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(kStrings['en']!['err_FACE_NOT_CLEAR']!), findsOneWidget);
     expect(log.where((r) => r.url.path == '/checklist/selfie'), isEmpty);
+  });
+
+  testWidgets('selfie face match: first selfie sends the profile photo face; a mismatch offers retake or continue', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    final log = <http.Request>[];
+    final api = Api(client: fakeServer(checklistDone: false, log: log), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture(face: -0.5)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open_checklist')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('step_step_selfie')));
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['en']!['err_FACE_MISMATCH']!), findsOneWidget);
+    final first = latin1.decode(log.lastWhere((r) => r.url.path == '/checklist/selfie').bodyBytes);
+    expect(first, contains('name="ref_embeddings"\r\n\r\n[[-0.5,')); // profile photo face, read on the phone
+    expect(first, isNot(contains('name="accept"')));
+
+    await tester.tap(find.byKey(const Key('face_retake'))); // retake: camera again, still not matched
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('face_continue')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('face_continue')));
+    await tester.pumpAndSettle();
+    expect(latin1.decode(log.last.bodyBytes), contains('name="accept"\r\n\r\n1'));
+    expect(log.where((r) => r.url.path == '/checklist/selfie').length, 3);
+    expect(find.text(kStrings['en']!['saved']!), findsOneWidget);
   });
 
   group('screenshots', screens.main); // writes tool/shots/*.png
