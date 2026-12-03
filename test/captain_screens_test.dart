@@ -12,7 +12,7 @@ import 'package:wizzridedriverapp/captain/api.dart';
 import 'package:wizzridedriverapp/captain/i18n.dart';
 import 'package:wizzridedriverapp/main_captain.dart';
 
-import 'captain_test.dart' show MemoryStore, fakeServer;
+import 'captain_test.dart' show MemoryStore, fakeServer, fakeCapture;
 
 Future<void> loadFont(String family, List<String> paths) async {
   final loader = FontLoader(family);
@@ -41,7 +41,7 @@ void main() {
 
     final lang = Lang();
     final api = Api(client: fakeServer(), store: MemoryStore(), base: 'https://x', captainBase: 'https://x');
-    await tester.pumpWidget(CaptainApp(api: api, lang: lang));
+    await tester.pumpWidget(CaptainApp(api: api, lang: lang, capture: fakeCapture()));
     await tester.pumpAndSettle();
 
     Future<void> shot(String name) async {
@@ -112,8 +112,46 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final api = Api(client: fakeServer(noTrip: true), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
-    await tester.pumpWidget(CaptainApp(api: api, lang: Lang()));
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture()));
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('../tool/shots/18-home-no-trip.png'));
+  });
+
+  testWidgets('start checklist screens', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final lang = Lang();
+    final api = Api(client: fakeServer(checklistDone: false), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: lang, capture: fakeCapture()));
+    Future<void> shot(String name) async {
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('../tool/shots/$name.png'));
+    }
+
+    await shot('20-home-checklist-todo');
+    await tester.tap(find.byKey(const Key('open_checklist')));
+    await shot('21-checklist');
+    await tester.tap(find.byKey(const Key('step_step_selfie')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('step_step_vehicle')));
+    await shot('22-vehicle-check-empty');
+    for (final side in ['front', 'back']) {
+      await tester.tap(find.byKey(Key('side_$side')));
+      await tester.pumpAndSettle();
+    }
+    await shot('23-vehicle-check-2-photos');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('step_step_odo_start')));
+    await shot('24-odometer-confirm');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await lang.set('hi');
+    await shot('25-checklist-hindi');
+    await lang.set('ne');
+    await tester.pageBack();
+    await shot('26-home-checklist-nepali');
+    await lang.set('en');
   });
 }

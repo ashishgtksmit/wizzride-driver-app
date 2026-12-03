@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:wizzridedriverapp/captain/api.dart';
+import 'package:wizzridedriverapp/captain/capture.dart';
 import 'package:wizzridedriverapp/captain/i18n.dart';
 import 'package:wizzridedriverapp/main_captain.dart';
 
@@ -37,7 +38,7 @@ void main() {
     final otp = File(otpFile);
     if (otp.existsSync()) otp.deleteSync();
 
-    await tester.pumpWidget(CaptainApp(api: api, lang: Lang()));
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: Capture.device()));
     await waitFor(tester, find.byKey(const Key('phone')));
     await shot(tester, '01-login');
 

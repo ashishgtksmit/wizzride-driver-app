@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wizzridedriverapp/captain/api.dart';
+import 'package:wizzridedriverapp/captain/capture.dart';
 import 'package:wizzridedriverapp/captain/i18n.dart';
 import 'package:wizzridedriverapp/main_captain.dart';
 
@@ -24,12 +26,28 @@ class MemoryStore implements TokenStore {
 }
 
 http.Response ok(Object data) => http.Response(jsonEncode({'success': true, 'data': data}), 200);
-http.Response fail(String code, int status) =>
-    http.Response(jsonEncode({'success': false, 'error': {'code': code, 'message': 'msg $code'}}), status);
+http.Response fail(String code, int status, [String? message]) =>
+    http.Response(jsonEncode({'success': false, 'error': {'code': code, 'message': message ?? 'msg $code'}}), status);
+
+/// Camera, AI and GPS stand-ins: every photo is a tiny PNG, one face, the odometer reads 52,140.
+final tinyPng = Uint8List.fromList(base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+Capture fakeCapture({int faces = 1, String text = 'TRIP 0.0\n052140 km\n12:45'}) => Capture(
+      photo: (context, {required selfie, required hintKey}) async => tinyPng,
+      countFaces: (_) async => faces,
+      readText: (_) async => text,
+      location: () async => (27.33, 88.61),
+    );
 
 /// A fake calls-v1 + captain-v1 server: OTP 123456 works for 9876543210.
 /// Today's trip has two passengers unless [noTrip]; actions change their status.
-MockClient fakeServer({List<http.Request>? log, bool noTrip = false}) {
+MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checklistDone = true}) {
+  final cl = <String, dynamic>{
+    'day': '2026-12-03', 'car': {'number': 'SK01P1234', 'type': 'Innova'}, 'selfie': checklistDone, 'vehicle': checklistDone,
+    'skipped': false, 'can_skip': true, 'odometer_start': checklistDone ? {'reading': 52040} : null, 'odometer_end': null,
+    'last_reading': 52000, 'flag': null,
+  };
+  Map<String, dynamic> clState() => cl..['ready'] = cl['selfie'] == true && cl['vehicle'] == true && cl['odometer_start'] != null;
   final passengers = noTrip
       ? <Map<String, dynamic>>[]
       : [
@@ -48,7 +66,8 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false}) {
   Map<String, dynamic> find(String pnr) => passengers.firstWhere((p) => p['pnr'] == pnr.toUpperCase());
   return MockClient((req) async {
     log?.add(req);
-    final body = req.body.isEmpty ? <String, dynamic>{} : jsonDecode(req.body) as Map<String, dynamic>;
+    final isJson = req.headers['Content-Type']?.contains('json') ?? false;
+    final body = isJson && req.bodyBytes.isNotEmpty ? jsonDecode(req.body) as Map<String, dynamic> : <String, dynamic>{};
     final driver = {'id': 476, 'first_name': 'Ashish', 'last_name': 'Mittal'};
     switch (req.url.path) {
       case '/auth/driver/otp':
@@ -69,7 +88,26 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false}) {
                   trip('sightseeing:d7', 'sightseeing', 'Tsomgo Lake & Baba Mandir', 'MG Marg Taxi Stand', 'Tsomgo Lake'),
                 ],
         });
+      case '/checklist/today':
+        return ok(clState());
+      case '/checklist/selfie':
+        cl['selfie'] = true;
+        return ok(clState());
+      case '/checklist/vehicle':
+        cl['vehicle'] = true;
+        return ok(clState());
+      case '/checklist/skip':
+        cl..['selfie'] = true..['vehicle'] = true..['skipped'] = true..['can_skip'] = false;
+        return ok(clState());
+      case '/odometer':
+        final f = latin1.decode(req.bodyBytes); // multipart (photo bytes are not UTF-8)
+        final reading = int.parse(RegExp(r'name="reading"\r\n\r\n(\d+)').firstMatch(f)!.group(1)!);
+        if (reading < 52000 && !f.contains('name="confirm"')) return fail('READING_TOO_LOW', 409, 'This is lower than the last reading (52000 km).');
+        cl[f.contains('name="kind"\r\n\r\nend') ? 'odometer_end' : 'odometer_start'] = {'reading': reading};
+        cl['flag'] = reading < 52000 ? 'below_52000' : null;
+        return ok(clState());
       case '/trips/board':
+        if (clState()['ready'] != true) return fail('CHECKLIST_PENDING', 409);
         if (!passengers.any((p) => p['pnr'] == '${body['pnr']}'.toUpperCase())) return fail('NOT_ON_YOUR_TRIP', 404);
         find(body['pnr'])['status'] = 'boarded';
         return ok({});
@@ -145,7 +183,7 @@ void main() {
   testWidgets('log in, switch to Hindi, log out', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 860));
     final api = Api(client: fakeServer(), store: MemoryStore(), base: 'https://x', captainBase: 'https://x');
-    await tester.pumpWidget(CaptainApp(api: api, lang: Lang()));
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture()));
     await tester.pumpAndSettle();
 
     // Bad number is caught on the phone.
@@ -179,6 +217,7 @@ void main() {
     expect(find.text('SLG-GTK'), findsOneWidget);
     expect(find.text('2 of 3'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('view_passengers')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('view_passengers')));
     await tester.pumpAndSettle();
     expect(find.text('Ravi Kumar'), findsOneWidget);
@@ -254,6 +293,98 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('phone')), findsOneWidget);
     expect(find.text(kStrings['hi']!['login_title']!), findsOneWidget);
+  });
+
+  test('odometer number is picked from OCR text', () {
+    expect(pickOdometer('TRIP 0.0\n052140 km\n12:45'), '52140');
+    expect(pickOdometer('ODO 1 2 3 4 5 6'), '123456');
+    expect(pickOdometer('km/h 120 60 0'), isNull);
+    expect(pickOdometer('12:45 25.5°C'), isNull);
+  });
+
+  testWidgets('start checklist: selfie, vehicle, start reading, then boarding is allowed', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    final api = Api(client: fakeServer(checklistDone: false), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture()));
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 3 done'), findsOneWidget);
+
+    // Boarding is refused until the checklist is done.
+    await tester.tap(find.byKey(const Key('tab_passengers')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('board_AB1234')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('pnr')), 'AB1234');
+    await tester.tap(find.byKey(const Key('pnr_ok')));
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['en']!['err_CHECKLIST_PENDING']!), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tab_home')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open_checklist')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('step_step_selfie')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('step_step_vehicle')));
+    await tester.pumpAndSettle();
+    Future<void> toSubmit() async {
+      await tester.scrollUntilVisible(find.byKey(const Key('vehicle_submit')), 300, scrollable: find.byType(Scrollable).last);
+      await tester.pumpAndSettle();
+    }
+    for (final side in ['front', 'back', 'left']) {
+      await tester.tap(find.byKey(Key('side_$side')));
+      await tester.pumpAndSettle();
+    }
+    await toSubmit();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('vehicle_submit'))).onPressed, isNull); // needs all 4 photos
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 3000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('side_right')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('item_first_aid')), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.byKey(const Key('item_first_aid')));
+    await toSubmit();
+    await tester.tap(find.byKey(const Key('vehicle_submit')));
+    await tester.pumpAndSettle();
+
+    // Start reading: OCR proposes 52140; the driver types a low one, then confirms it.
+    await tester.tap(find.byKey(const Key('step_step_odo_start')));
+    await tester.pumpAndSettle();
+    expect(find.text('52140'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('odo_value')), '51990');
+    await tester.tap(find.byKey(const Key('odo_save')));
+    await tester.pumpAndSettle();
+    expect(find.text('This is lower than the last reading (52000 km).'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('confirm_low')));
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['en']!['flagged_note']!), findsOneWidget);
+    expect(find.text('51990 km'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['en']!['ready_to_go']!), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tab_passengers')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('board_AB1234')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('pnr')), 'AB1234');
+    await tester.tap(find.byKey(const Key('pnr_ok')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('board_AB1234')), findsNothing); // boarded
+  });
+
+  testWidgets('a selfie with no clear face is refused on the phone', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    final log = <http.Request>[];
+    final api = Api(client: fakeServer(checklistDone: false, log: log), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture(faces: 2)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open_checklist')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('step_step_selfie')));
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['en']!['err_FACE_NOT_CLEAR']!), findsOneWidget);
+    expect(log.where((r) => r.url.path == '/checklist/selfie'), isEmpty);
   });
 
   group('screenshots', screens.main); // writes tool/shots/*.png

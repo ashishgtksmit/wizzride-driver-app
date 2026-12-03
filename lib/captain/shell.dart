@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'api.dart';
+import 'capture.dart';
+import 'checklist.dart';
 import 'i18n.dart';
 import 'login_screen.dart';
 import 'theme.dart';
@@ -9,8 +11,9 @@ import 'trips.dart';
 
 /// The 5 tabs with the floating SOS and voice buttons (approved design).
 class Shell extends StatefulWidget {
-  const Shell({super.key, required this.api, required this.driver, required this.onLoggedOut});
+  const Shell({super.key, required this.api, required this.driver, required this.onLoggedOut, required this.capture});
   final Api api;
+  final Capture capture;
   final Driver driver;
   final VoidCallback onLoggedOut;
 
@@ -37,16 +40,20 @@ void comingSoon(BuildContext context) => showMessage(context, context.t('coming_
 class _ShellState extends State<Shell> {
   int _index = 0;
   late final TripController _trips;
+  late final ChecklistController _checklist;
 
   @override
   void initState() {
     super.initState();
-    _trips = TripController(widget.api, widget.onLoggedOut)..refresh(); // no listeners yet, so safe here
+    // no listeners yet, so starting the loads here is safe
+    _trips = TripController(widget.api, widget.onLoggedOut)..refresh();
+    _checklist = ChecklistController(widget.api, widget.capture, widget.onLoggedOut)..refresh();
   }
 
   @override
   void dispose() {
     _trips.dispose();
+    _checklist.dispose();
     super.dispose();
   }
 
@@ -57,9 +64,9 @@ class _ShellState extends State<Shell> {
         SafeArea(
           bottom: false,
           child: ListenableBuilder(
-            listenable: _trips, // rebuild the tabs when the trip changes
+            listenable: Listenable.merge([_trips, _checklist]), // rebuild the tabs when the trip or checklist changes
             builder: (context, _) => IndexedStack(index: _index, children: [
-              _HomeTab(driver: widget.driver, trips: _trips, onViewPassengers: () => setState(() => _index = 1)),
+              _HomeTab(driver: widget.driver, trips: _trips, checklist: _checklist, onViewPassengers: () => setState(() => _index = 1)),
               PassengersTab(trips: _trips),
               const _Placeholder(icon: Icons.sensors_rounded, titleKey: 'tab_wall'),
               const _Placeholder(icon: Icons.star_outline_rounded, titleKey: 'tab_ratings'),
@@ -199,9 +206,10 @@ class _RoundButton extends StatelessWidget {
 }
 
 class _HomeTab extends StatefulWidget {
-  const _HomeTab({required this.driver, required this.trips, required this.onViewPassengers});
+  const _HomeTab({required this.driver, required this.trips, required this.checklist, required this.onViewPassengers});
   final Driver driver;
   final TripController trips;
+  final ChecklistController checklist;
   final VoidCallback onViewPassengers;
 
   @override
@@ -219,7 +227,7 @@ class _HomeTabState extends State<_HomeTab> {
     final name = widget.driver.firstName.isEmpty ? 'Captain' : widget.driver.firstName;
     return RefreshIndicator(
       color: C.cyan,
-      onRefresh: widget.trips.refresh,
+      onRefresh: () => Future.wait([widget.trips.refresh(), widget.checklist.refresh()]),
       child: ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 180),
       children: [
@@ -249,6 +257,8 @@ class _HomeTabState extends State<_HomeTab> {
             onChanged: (v) => setState(() => _onDuty = v),
           ),
         ]),
+        const SizedBox(height: 16),
+        StartCard(checklist: widget.checklist),
         const SizedBox(height: 16),
         TripCard(trips: widget.trips, onViewPassengers: widget.onViewPassengers),
       ],

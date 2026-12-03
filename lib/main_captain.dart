@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'captain/api.dart';
+import 'captain/capture.dart';
 import 'captain/i18n.dart';
 import 'captain/login_screen.dart';
 import 'captain/shell.dart';
@@ -14,13 +15,14 @@ Future<void> main() async {
   await initializeDateFormatting();
   final lang = Lang();
   await lang.load();
-  runApp(CaptainApp(api: Api(), lang: lang));
+  runApp(CaptainApp(api: Api(), lang: lang, capture: Capture.device()));
 }
 
 class CaptainApp extends StatelessWidget {
-  const CaptainApp({super.key, required this.api, required this.lang});
+  const CaptainApp({super.key, required this.api, required this.lang, required this.capture});
   final Api api;
   final Lang lang;
+  final Capture capture;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +34,7 @@ class CaptainApp extends StatelessWidget {
           title: lang.t('app_name'),
           debugShowCheckedModeBanner: false,
           theme: captainTheme(),
-          home: _Gate(api: api),
+          home: _Gate(api: api, capture: capture),
         ),
       ),
     );
@@ -41,8 +43,9 @@ class CaptainApp extends StatelessWidget {
 
 /// Checks the saved session on start, then shows login or the app.
 class _Gate extends StatefulWidget {
-  const _Gate({required this.api});
+  const _Gate({required this.api, required this.capture});
   final Api api;
+  final Capture capture;
 
   @override
   State<_Gate> createState() => _GateState();
@@ -78,6 +81,6 @@ class _GateState extends State<_Gate> {
     if (_checking) return const Scaffold(body: Center(child: CircularProgressIndicator(color: C.cyan)));
     final d = _driver;
     if (d == null) return LoginScreen(api: widget.api, onLoggedIn: (d) => setState(() => _driver = d));
-    return Shell(api: widget.api, driver: d, onLoggedOut: () => setState(() => _driver = null));
+    return Shell(api: widget.api, driver: d, capture: widget.capture, onLoggedOut: () => setState(() => _driver = null));
   }
 }

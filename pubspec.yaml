@@ -78,6 +78,11 @@ dependencies:
   lottie: ^3.3.1
   http: ^1.5.0
   flutter_secure_storage: ^9.2.4
+  # Captain app item 5: live camera, on-phone odometer reading + face check, location
+  camera: ^0.11.0
+  google_mlkit_text_recognition: ^0.14.0
+  google_mlkit_face_detection: ^0.12.0
+  geolocator: ^13.0.2
   path_provider:
   #mobile_scanner: ^6.0.10
   qr_code_scanner_plus: ^2.0.10+1

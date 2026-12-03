@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -125,7 +126,8 @@ class Api {
     return id;
   }
 
-  Future<Map<String, dynamic>> _send(String method, String path, [Map<String, dynamic>? body, String? root]) async {
+  Future<Map<String, dynamic>> _send(String method, String path,
+      [Map<String, dynamic>? body, String? root, Map<String, String>? fields, Map<String, Uint8List>? files]) async {
     final t = await token;
     final headers = {
       'Accept': 'application/json',
@@ -135,10 +137,19 @@ class Api {
     final uri = Uri.parse('${root ?? base}$path');
     http.Response res;
     try {
-      res = await (method == 'GET'
-              ? _http.get(uri, headers: headers)
-              : _http.post(uri, headers: headers, body: jsonEncode(body ?? {})))
-          .timeout(const Duration(seconds: 20));
+      if (files != null) {
+        // Photos: multipart upload (longer timeout for slow hill networks).
+        final req = http.MultipartRequest('POST', uri)
+          ..headers.addAll(headers)
+          ..fields.addAll(fields ?? {})
+          ..files.addAll([for (final f in files.entries) http.MultipartFile.fromBytes(f.key, f.value, filename: '${f.key}.jpg')]);
+        res = await http.Response.fromStream(await _http.send(req)).timeout(const Duration(seconds: 90));
+      } else {
+        res = await (method == 'GET'
+                ? _http.get(uri, headers: headers)
+                : _http.post(uri, headers: headers, body: jsonEncode(body ?? {})))
+            .timeout(const Duration(seconds: 20));
+      }
     } on SocketException {
       throw ApiException('NO_INTERNET', 'No internet.');
     } on TimeoutException {
@@ -218,4 +229,41 @@ class Api {
       _send('POST', '/trips/drop', {'pnr': pnr, 'rating': rating, 'comments': comments}, captainBase);
   Future<void> noShow(String pnr) => _send('POST', '/trips/no-show', {'pnr': pnr}, captainBase);
   Future<void> call(String pnr) => _send('POST', '/trips/call', {'pnr': pnr}, captainBase);
+
+  // Start checklist + odometer (captain-v1)
+  Future<Checklist> checklist() async => Checklist(await _send('GET', '/checklist/today', null, captainBase));
+  Future<Checklist> selfie(Uint8List photo, int faces) async =>
+      Checklist(await _send('POST', '/checklist/selfie', null, captainBase, {'faces': '$faces'}, {'photo': photo}));
+  Future<Checklist> vehicle(Map<String, Uint8List> photos, Map<String, bool> items) async =>
+      Checklist(await _send('POST', '/checklist/vehicle', null, captainBase, {'items': jsonEncode(items)}, photos));
+  Future<Checklist> skipCamera() async => Checklist(await _send('POST', '/checklist/skip', {}, captainBase));
+  Future<Checklist> odometer({required String kind, required int reading, required bool typed, String? ocrText,
+          Uint8List? photo, double? lat, double? lng, bool confirm = false}) async =>
+      Checklist(await _send('POST', '/odometer', null, captainBase, {
+        'kind': kind,
+        'reading': '$reading',
+        'source': typed ? 'manual' : 'ocr',
+        if (ocrText != null) 'ocr_text': ocrText,
+        if (lat != null) 'lat': '$lat',
+        if (lng != null) 'lng': '$lng',
+        if (confirm) 'confirm': '1',
+      }, {if (photo != null) 'photo': photo}));
+}
+
+/// Today's start checklist (selfie, vehicle check, odometer).
+class Checklist {
+  Checklist(this.json);
+  final Map<String, dynamic> json;
+
+  bool get selfie => json['selfie'] == true;
+  bool get vehicle => json['vehicle'] == true;
+  bool get skipped => json['skipped'] == true;
+  bool get canSkip => json['can_skip'] == true;
+  bool get ready => json['ready'] == true;
+  int? get start => ((json['odometer_start'] as Map?)?['reading'] as num?)?.toInt();
+  int? get end => ((json['odometer_end'] as Map?)?['reading'] as num?)?.toInt();
+  int? get lastReading => (json['last_reading'] as num?)?.toInt();
+  String? get carNumber => (json['car'] as Map?)?['number'] as String?;
+  String? get flag => json['flag'] as String?;
+  int get doneSteps => [selfie, vehicle, start != null].where((d) => d).length;
 }
