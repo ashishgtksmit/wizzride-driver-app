@@ -19,6 +19,7 @@ ThemeData captainTheme() {
   final base = ThemeData(
     useMaterial3: true,
     fontFamily: 'PlusJakartaSans', // bundled in fonts/, works offline
+    fontFamilyFallback: const ['NotoSansDevanagari'], // only loaded in screenshot tests; phones use their own Hindi/Nepali font
     colorScheme: ColorScheme.fromSeed(seedColor: C.cyan, primary: C.ink, secondary: C.cyan, error: C.red, surface: Colors.white),
     scaffoldBackgroundColor: C.bg,
   );

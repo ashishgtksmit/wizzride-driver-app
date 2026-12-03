@@ -33,7 +33,8 @@ const _tabs = [
 
 void comingSoon(BuildContext context) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(context.t('coming_soon'))));
+  // Right margin keeps the message clear of the SOS and voice buttons.
+  ..showSnackBar(SnackBar(content: Text(context.t('coming_soon')), margin: const EdgeInsets.fromLTRB(16, 0, 104, 16)));
 
 class _ShellState extends State<Shell> {
   int _index = 0;

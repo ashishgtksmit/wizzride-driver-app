@@ -11,6 +11,8 @@ import 'package:wizzridedriverapp/captain/api.dart';
 import 'package:wizzridedriverapp/captain/i18n.dart';
 import 'package:wizzridedriverapp/main_captain.dart';
 
+import 'captain_screens_test.dart' as screens;
+
 class MemoryStore implements TokenStore {
   final Map<String, String> data = {};
   @override
@@ -153,4 +155,6 @@ void main() {
     expect(find.byKey(const Key('phone')), findsOneWidget);
     expect(find.text(kStrings['hi']!['login_title']!), findsOneWidget);
   });
+
+  group('screenshots', screens.main); // writes tool/shots/*.png
 }

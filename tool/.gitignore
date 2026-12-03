@@ -1,5 +1,9 @@
-tool/captain_check.log
-tool/run.log
-tool/.retest
-tool/.restart
-tool/.flutter_run.pid
+captain_check.log
+run.log
+e2e.log
+.retest
+.e2e
+.restart
+.flutter_run.pid
+otp.txt
+shots/

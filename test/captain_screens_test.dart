@@ -1,0 +1,84 @@
+// Screenshots of every Captain app screen in ~10 s, no Xcode or simulator needed.
+// They are previews, rewritten on every run (not compared). Also run as part of captain_test.dart.
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wizzridedriverapp/captain/api.dart';
+import 'package:wizzridedriverapp/captain/i18n.dart';
+import 'package:wizzridedriverapp/main_captain.dart';
+
+import 'captain_test.dart' show MemoryStore, fakeServer;
+
+Future<void> loadFont(String family, List<String> paths) async {
+  final loader = FontLoader(family);
+  for (final p in paths) {
+    loader.addFont(Future.value(ByteData.sublistView(File(p).readAsBytesSync())));
+  }
+  await loader.load();
+}
+
+void main() {
+  setUpAll(() async {
+    autoUpdateGoldenFiles = true;
+    SharedPreferences.setMockInitialValues({});
+    await initializeDateFormatting();
+    await loadFont('PlusJakartaSans', [
+      for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) 'fonts/plus_jakarta_sans/PlusJakartaSans-$w.ttf',
+    ]);
+    await loadFont('NotoSansDevanagari', ['test/fonts/NotoSansDevanagari-Regular.ttf', 'test/fonts/NotoSansDevanagari-Bold.ttf']);
+    await loadFont('MaterialIcons', ['${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf']);
+  });
+
+  testWidgets('screens', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532); // iPhone 15/16 size
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final lang = Lang();
+    final api = Api(client: fakeServer(), store: MemoryStore(), base: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: lang));
+    await tester.pumpAndSettle();
+
+    Future<void> shot(String name) async {
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('../tool/shots/$name.png'));
+    }
+
+    await shot('01-login');
+    await lang.set('hi');
+    await shot('02-login-hindi');
+    await lang.set('en');
+
+    await tester.enterText(find.byKey(const Key('phone')), '9876543210');
+    await tester.tap(find.byKey(const Key('submit')));
+    await shot('03-otp');
+    await tester.enterText(find.byKey(const Key('otp')), '000000');
+    await shot('04-otp-wrong');
+
+    await tester.enterText(find.byKey(const Key('otp')), '123456');
+    await shot('05-home');
+    await tester.tap(find.byKey(const Key('tab_passengers')));
+    await shot('06-passengers');
+    await tester.tap(find.byKey(const Key('tab_menu')));
+    await shot('07-menu');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    await shot('08-menu-bottom');
+
+    await lang.set('hi');
+    await shot('09-menu-hindi');
+    await tester.tap(find.byKey(const Key('tab_home')));
+    await shot('10-home-hindi');
+    await lang.set('ne');
+    await shot('11-home-nepali');
+    await lang.set('en');
+
+    await tester.tap(find.byKey(const Key('sos')));
+    await tester.pump();
+    await shot('12-sos-coming-soon');
+  });
+}
