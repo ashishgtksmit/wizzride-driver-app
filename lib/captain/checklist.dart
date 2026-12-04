@@ -145,7 +145,8 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
     final yaw = await c.capture.faceYaw(turned).catchError((_) => null);
     // shortcut: checks the turn size, not its direction (front cameras mirror); AWS Face Liveness if spoofs appear
     if (yaw == null || yaw.abs() < 20) return _done('err_TURN_NOT_SEEN');
-    Future<String?> send(bool accept) => c.act(() => c.api.selfie(photo, faces, accept: accept));
+    final at = await c.capture.location();
+    Future<String?> send(bool accept) => c.act(() => c.api.selfie(photo, faces, accept: accept, at: at));
     var err = await send(false);
     if (err == 'err_FACE_MISMATCH' && mounted) {
       setState(() => _busy = false);
@@ -185,7 +186,8 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
       MaterialPageRoute(builder: (_) => VehicleCheckScreen(capture: c.capture)),
     );
     if (r == null || !mounted) return;
-    await _run(() => c.act(() => c.api.vehicle(r.$1, r.$2)), doneKey: 'saved');
+    final at = await c.capture.location();
+    await _run(() => c.act(() => c.api.vehicle(r.$1, r.$2, at: at)), doneKey: 'saved');
   }
 
   Future<void> _odometer(String kind) async {

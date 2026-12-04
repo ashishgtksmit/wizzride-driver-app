@@ -14,23 +14,30 @@ double _metres(double lat1, double lng1, double lat2, double lng2) {
   return sqrt(x * x + pow((lat2 - lat1) * pi / 180, 2)) * 6371000;
 }
 
-/// Speed limits from the server (OpenStreetMap roads, config corrections, defaults).
+// Same as the server's CAP_HILL_AREAS, for before the first download: [south, west, north, east]
+const _hillAreas = [[26.80, 87.95, 27.15, 88.45], [26.92, 88.40, 28.20, 89.00], [25.20, 90.80, 25.95, 92.80]];
+
+List<List<double>> _numLists(Object? l) => [for (final p in (l as List? ?? [])) [for (final n in p as List) (n as num).toDouble()]];
+
+/// Speed limits from the server (OpenStreetMap roads, config corrections, hill/plain defaults).
 class SpeedLimits {
   SpeedLimits(Map<String, dynamic> j)
       : _d = (j['defaults'] as Map?)?.cast<String, dynamic>() ?? const {},
         _zones = [for (final z in (j['zones'] as List? ?? [])) (z as Map).cast<String, dynamic>()],
-        _points = [for (final p in (j['points'] as List? ?? [])) [for (final n in p as List) (n as num).toDouble()]];
+        _points = _numLists(j['points']),
+        _hills = j['hill_areas'] == null ? _hillAreas : _numLists(j['hill_areas']);
   final Map<String, dynamic> _d;
   final List<Map<String, dynamic>> _zones;
   final List<List<double>> _points;
+  final List<List<double>> _hills;
 
   int _def(String k, int fallback) => (_d[k] as num?)?.toInt() ?? fallback;
   int get overBy => _def('over_by', 5);
   Duration get driveLimit => Duration(minutes: (((_d['drive_hours'] as num?) ?? 4) * 60).round());
   Duration get breakLength => Duration(minutes: _def('break_minutes', 15));
 
-  /// Corrections first, then the nearest OSM road point within 60 m, then hill/plain by altitude.
-  int at(double lat, double lng, double altitude) {
+  /// Corrections first, then the nearest OSM road point within 60 m, then hill/plain by area (same rule as the car GPS job).
+  int at(double lat, double lng) {
     for (final z in _zones) {
       if (_metres(lat, lng, (z['lat'] as num).toDouble(), (z['lng'] as num).toDouble()) <= (z['radius_m'] as num)) {
         return (z['limit'] as num).toInt();
@@ -46,8 +53,9 @@ class SpeedLimits {
         limit = p[2].toInt();
       }
     }
-    // altitude 0 = phone doesn't know: use the plains limit rather than nag on highways
-    return limit ?? (altitude >= _def('hill_altitude_m', 400) ? _def('hill', 40) : _def('plain', 60));
+    if (limit != null) return limit;
+    final hill = _hills.any((a) => lat >= a[0] && lat <= a[2] && lng >= a[1] && lng <= a[3]);
+    return hill ? _def('hill', 40) : _def('plain', 60);
   }
 }
 
@@ -70,7 +78,7 @@ class SafetyMonitor {
 
   void onFix(Fix f) {
     final t = f.time;
-    final limit = limits.at(f.lat, f.lng, f.altitude);
+    final limit = limits.at(f.lat, f.lng);
     if (f.speedKmh > limit + limits.overBy) {
       _overSince ??= t;
       if (t.difference(_overSince!) >= const Duration(seconds: 10) &&

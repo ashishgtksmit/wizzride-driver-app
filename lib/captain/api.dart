@@ -381,10 +381,12 @@ class Api {
 
   // Start checklist + odometer (captain-v1)
   Future<Checklist> checklist() async => Checklist(await _send('GET', '/checklist/today', null, captainBase));
-  Future<Checklist> selfie(Uint8List photo, int faces, {bool accept = false}) async => Checklist(await _send(
-      'POST', '/checklist/selfie', null, captainBase, {'faces': '$faces', if (accept) 'accept': '1'}, {'photo': photo}));
-  Future<Checklist> vehicle(Map<String, Uint8List> photos, Map<String, bool> items) async =>
-      Checklist(await _send('POST', '/checklist/vehicle', null, captainBase, {'items': jsonEncode(items)}, photos));
+  // lat/lng: the server checks the phone is near the car's GPS (flag only, never blocks)
+  static Map<String, String> _at((double, double)? loc) => loc == null ? {} : {'lat': '${loc.$1}', 'lng': '${loc.$2}'};
+  Future<Checklist> selfie(Uint8List photo, int faces, {bool accept = false, (double, double)? at}) async => Checklist(await _send(
+      'POST', '/checklist/selfie', null, captainBase, {'faces': '$faces', if (accept) 'accept': '1', ..._at(at)}, {'photo': photo}));
+  Future<Checklist> vehicle(Map<String, Uint8List> photos, Map<String, bool> items, {(double, double)? at}) async =>
+      Checklist(await _send('POST', '/checklist/vehicle', null, captainBase, {'items': jsonEncode(items), ..._at(at)}, photos));
   Future<Checklist> skipCamera() async => Checklist(await _send('POST', '/checklist/skip', {}, captainBase));
   Future<Checklist> odometer({required String kind, required int reading, required bool typed, String? ocrText,
           Uint8List? photo, double? lat, double? lng, bool confirm = false}) async =>
@@ -415,4 +417,7 @@ class Checklist {
   String? get carNumber => (json['car'] as Map?)?['number'] as String?;
   String? get flag => json['flag'] as String?;
   int get doneSteps => [selfie, vehicle, start != null].where((d) => d).length;
+  /// Speeding / long drives the car's own GPS logged today, even while the app was closed.
+  int get carSpeeding => ((json['car_alerts'] as Map?)?['speeding'] as num?)?.toInt() ?? 0;
+  int get carLongDrives => ((json['car_alerts'] as Map?)?['long_drive'] as num?)?.toInt() ?? 0;
 }

@@ -50,7 +50,7 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
   final cl = <String, dynamic>{
     'day': '2026-12-03', 'car': {'number': 'SK01P1234', 'type': 'Innova'}, 'selfie': checklistDone, 'vehicle': checklistDone,
     'skipped': false, 'can_skip': true, 'odometer_start': checklistDone ? {'reading': 52040} : null, 'odometer_end': null,
-    'last_reading': 52000, 'flag': null, 'selfie_match': null,
+    'last_reading': 52000, 'flag': null, 'selfie_match': null, 'car_alerts': {'speeding': 2, 'long_drive': 0},
   };
   Map<String, dynamic> clState() => cl..['ready'] = cl['selfie'] == true && cl['vehicle'] == true && cl['odometer_start'] != null;
   final passengers = noTrip
@@ -156,6 +156,8 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
         return ok({'sent': true});
       case '/checklist/today':
         return ok(clState());
+      case '/checklist/selfie' || '/checklist/vehicle' when !latin1.decode(req.bodyBytes).contains('name="lat"'):
+        return fail('NO_LOCATION', 422); // the phone must send where it is (checked against the car's GPS)
       case '/checklist/selfie':
         final accept = latin1.decode(req.bodyBytes).contains('name="accept"');
         if (!faceMatches && !accept) return fail('FACE_MISMATCH', 422);
@@ -318,17 +320,20 @@ void main() {
 
   test('item 8c: speed limit at a place — correction, OSM road, then hill/plain', () {
     final l = SpeedLimits({
-      'defaults': {'hill': 40, 'plain': 60, 'hill_altitude_m': 400},
+      'defaults': {'hill': 40, 'plain': 60},
+      'hill_areas': [[26.80, 87.95, 27.15, 88.45], [26.92, 88.40, 28.20, 89.00], [25.20, 90.80, 25.95, 92.80]],
       'zones': [{'name': 'MG Marg', 'lat': 27.3289, 'lng': 88.6122, 'radius_m': 200, 'limit': 20}],
       'points': [[27.3300, 88.6100, 30], [27.3309, 88.6100, 30], [26.7000, 88.4200, 65]],
     });
-    expect(l.at(27.3290, 88.6120, 1600), 20); // inside the correction
-    expect(l.at(27.33045, 88.61005, 1600), 30); // on the OSM road (~50 m from a point)
-    expect(l.at(27.3400, 88.6200, 1650), 40); // hill road not in OSM
-    expect(l.at(26.7100, 88.4300, 120), 60); // plains
-    expect(l.at(26.7003, 88.4201, 120), 65);
-    expect(l.at(27.3400, 88.6200, 0), 60); // altitude unknown: the lenient limit
-    expect(SpeedLimits({}).at(27.34, 88.62, 1650), 40); // nothing from the server yet: defaults
+    expect(l.at(27.3290, 88.6120), 20); // inside the correction
+    expect(l.at(27.33045, 88.61005), 30); // on the OSM road (~50 m from a point)
+    expect(l.at(27.3400, 88.6200), 40); // Gangtok: hill road not in OSM
+    expect(l.at(26.7100, 88.4300), 60); // Siliguri: plains
+    expect(l.at(26.7003, 88.4201), 65);
+    expect(l.at(25.5700, 91.8800), 40); // Shillong
+    expect(l.at(26.1400, 91.7300), 60); // Guwahati
+    expect(l.at(26.8600, 88.7500), 60); // Malbazar (Dooars plains)
+    expect(SpeedLimits({}).at(27.34, 88.62), 40); // nothing from the server yet: the same hill areas
   });
 
   test('item 8c: alerts after 10 s over the limit and after 4 h without a break', () {
@@ -373,6 +378,8 @@ void main() {
     await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: Capture(photo: cap.photo, countFaces: cap.countFaces,
         readText: cap.readText, location: cap.location, faceYaw: cap.faceYaw, positions: () => gps.stream)));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('car_alerts')), findsOneWidget); // logged by the car's GPS while the app was closed
+    expect(find.textContaining('over the speed limit 2 time(s)'), findsOneWidget);
     final t0 = DateTime(2026, 12, 4, 7);
     for (final s in [0, 6, 12]) {
       gps.add(Fix(27.3301, 88.6100, 44, 1650, t0.add(Duration(seconds: s)))); // OSM road limit 30
@@ -604,7 +611,7 @@ void main() {
       photo: (context, {required selfie, required hintKey}) async => tinyPng,
       countFaces: (_) async => 1,
       readText: (_) async => '',
-      location: () async => null,
+      location: () async => (27.33, 88.61),
       faceYaw: (_) async => yaw,
     )));
     await tester.pumpAndSettle();

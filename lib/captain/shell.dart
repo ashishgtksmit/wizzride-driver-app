@@ -331,6 +331,22 @@ class _HomeTabState extends State<_HomeTab> {
         ]),
         const SizedBox(height: 16),
         StartCard(checklist: widget.checklist),
+        if ((widget.checklist.state?.carSpeeding ?? 0) + (widget.checklist.state?.carLongDrives ?? 0) > 0) ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const Key('car_alerts'),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: C.amber.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
+            child: Row(children: [
+              const Icon(Icons.speed_rounded, color: C.amber),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(context.t('car_alerts', {'s': '${widget.checklist.state!.carSpeeding}', 'l': '${widget.checklist.state!.carLongDrives}'}),
+                    style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+              ),
+            ]),
+          ),
+        ],
         const SizedBox(height: 16),
         TripCard(trips: widget.trips, onViewPassengers: widget.onViewPassengers),
         const SizedBox(height: 20),
