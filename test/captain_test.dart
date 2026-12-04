@@ -64,6 +64,14 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
     return {'key': key, 'type': type, 'title': title, 'from': from, 'to': to, 'departure': ps.first['time'],
             'total': ps.length, 'boarded': n(['boarded', 'dropped']), 'dropped': n(['dropped']), 'can_board': type != 'sightseeing', 'passengers': ps};
   }
+  var nextId = 3;
+  final posts = <Map<String, dynamic>>[
+    {'id': 1, 'kind': 'hq', 'text': 'Welcome to the new Captains\' Wall!', 'pinned': true, 'author': 'Wizzride HQ', 'initials': 'HQ',
+      'mine': false, 'likes': 4, 'liked': false, 'reported': false, 'created_at': '2026-12-01 09:00:00', 'expires_at': null},
+    {'id': 2, 'kind': 'post', 'text': 'Fuel at Melli pump is back to normal.', 'pinned': false, 'author': 'Tenzin B.', 'initials': 'TB',
+      'mine': false, 'likes': 0, 'liked': false, 'reported': false, 'created_at': '2026-12-03 08:00:00', 'expires_at': null},
+  ];
+  Map<String, dynamic> post(int id) => posts.firstWhere((p) => p['id'] == id);
   Map<String, dynamic> find(String pnr) => passengers.firstWhere((p) => p['pnr'] == pnr.toUpperCase());
   return MockClient((req) async {
     log?.add(req);
@@ -107,6 +115,23 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
           {'start': '2099-12-20', 'end': '2099-12-22', 'days': 3, 'reason': 'Family function', 'status': 'APPROVED', 'applied': '2026-12-01 10:00:00'},
           {'start': '2026-01-05', 'end': '2026-01-05', 'days': 1, 'reason': 'Doctor', 'status': 'PENDING', 'applied': '2026-01-01 10:00:00'},
         ]});
+      case '/wall':
+        if (req.method == 'POST') {
+          posts.insert(1, {'id': nextId++, 'kind': body['kind'], 'text': body['text'], 'pinned': false, 'author': 'Ashish M.', 'initials': 'AM',
+            'mine': true, 'likes': 0, 'liked': false, 'reported': false, 'created_at': DateTime.now().toIso8601String(), 'expires_at': null});
+        }
+        return ok({'posts': posts});
+      case '/wall/like':
+        final p = post(body['id'] as int);
+        p['liked'] = !(p['liked'] as bool);
+        p['likes'] = (p['likes'] as int) + (p['liked'] == true ? 1 : -1);
+        return ok({'posts': posts});
+      case '/wall/report':
+        post(body['id'] as int)['reported'] = true;
+        return ok({'posts': posts});
+      case '/wall/delete':
+        posts.removeWhere((p) => p['id'] == body['id']);
+        return ok({'posts': posts});
       case '/sos':
         return ok({'sent': true});
       case '/checklist/today':
@@ -504,6 +529,49 @@ void main() {
     final sos = jsonDecode(log.lastWhere((r) => r.url.path == '/sos').body) as Map;
     expect(sos, {'kind': 'breakdown', 'lat': 27.33, 'lng': 88.61});
     expect(find.text(kStrings['en']!['sos_sent']!), findsOneWidget);
+  });
+
+  testWidgets('item 7: Wall — Home card, road alert, like, report, delete', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    final log = <http.Request>[];
+    final api = Api(client: fakeServer(log: log), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture()));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('wall_home_card')), 300);
+    expect(find.text("Welcome to the new Captains' Wall!"), findsOneWidget); // no alert yet: pinned HQ post
+
+    await tester.tap(find.byKey(const Key('tab_wall')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new_alert')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('post_text')), 'Landslide near Rangpo, keep 30 minutes extra');
+    await tester.tap(find.byKey(const Key('post_send')));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(log.lastWhere((r) => r.url.path == '/wall' && r.method == 'POST').body), {'kind': 'alert', 'text': 'Landslide near Rangpo, keep 30 minutes extra'});
+    expect(find.text('Landslide near Rangpo, keep 30 minutes extra'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('like_2')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const Key('like_2')), matching: find.text('1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('post_menu_2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Report').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('report_yes')));
+    await tester.pumpAndSettle();
+    expect(log.where((r) => r.url.path == '/wall/report'), hasLength(1));
+
+    await tester.tap(find.byKey(const Key('post_menu_3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete my post'));
+    await tester.pumpAndSettle();
+    expect(find.text('Landslide near Rangpo, keep 30 minutes extra'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('tab_home')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('wall_home_card')), 300);
+    expect(find.byKey(const Key('wall_home_card')), findsOneWidget);
   });
 
   group('screenshots', screens.main); // writes tool/shots/*.png

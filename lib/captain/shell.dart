@@ -9,6 +9,7 @@ import 'login_screen.dart';
 import 'me.dart';
 import 'theme.dart';
 import 'trips.dart';
+import 'wall.dart';
 
 /// The 5 tabs with the floating SOS and voice buttons (approved design).
 class Shell extends StatefulWidget {
@@ -42,6 +43,7 @@ class _ShellState extends State<Shell> {
   int _index = 0;
   late final TripController _trips;
   late final ChecklistController _checklist;
+  late final WallController _wall;
 
   @override
   void initState() {
@@ -49,12 +51,14 @@ class _ShellState extends State<Shell> {
     // no listeners yet, so starting the loads here is safe
     _trips = TripController(widget.api, widget.onLoggedOut)..refresh();
     _checklist = ChecklistController(widget.api, widget.capture, widget.onLoggedOut)..refresh();
+    _wall = WallController(widget.api, widget.onLoggedOut)..refresh();
   }
 
   @override
   void dispose() {
     _trips.dispose();
     _checklist.dispose();
+    _wall.dispose();
     super.dispose();
   }
 
@@ -65,11 +69,12 @@ class _ShellState extends State<Shell> {
         SafeArea(
           bottom: false,
           child: ListenableBuilder(
-            listenable: Listenable.merge([_trips, _checklist]), // rebuild the tabs when the trip or checklist changes
+            listenable: Listenable.merge([_trips, _checklist, _wall]), // rebuild the tabs when the trip or checklist changes
             builder: (context, _) => IndexedStack(index: _index, children: [
-              _HomeTab(driver: widget.driver, trips: _trips, checklist: _checklist, onViewPassengers: () => setState(() => _index = 1)),
+              _HomeTab(driver: widget.driver, trips: _trips, checklist: _checklist, wall: _wall,
+                  onViewPassengers: () => setState(() => _index = 1), onOpenWall: () => setState(() => _index = 2)),
               PassengersTab(trips: _trips),
-              const _Placeholder(icon: Icons.sensors_rounded, titleKey: 'tab_wall'),
+              WallTab(wall: _wall),
               RatingsTab(api: widget.api, onLoggedOut: widget.onLoggedOut),
               _MenuTab(api: widget.api, driver: widget.driver, onLoggedOut: widget.onLoggedOut),
             ]),
@@ -210,11 +215,14 @@ class _RoundButton extends StatelessWidget {
 }
 
 class _HomeTab extends StatefulWidget {
-  const _HomeTab({required this.driver, required this.trips, required this.checklist, required this.onViewPassengers});
+  const _HomeTab({required this.driver, required this.trips, required this.checklist, required this.wall,
+      required this.onViewPassengers, required this.onOpenWall});
   final Driver driver;
   final TripController trips;
   final ChecklistController checklist;
+  final WallController wall;
   final VoidCallback onViewPassengers;
+  final VoidCallback onOpenWall;
 
   @override
   State<_HomeTab> createState() => _HomeTabState();
@@ -231,7 +239,7 @@ class _HomeTabState extends State<_HomeTab> {
     final name = widget.driver.firstName.isEmpty ? 'Captain' : widget.driver.firstName;
     return RefreshIndicator(
       color: C.cyan,
-      onRefresh: () => Future.wait([widget.trips.refresh(), widget.checklist.refresh()]),
+      onRefresh: () => Future.wait([widget.trips.refresh(), widget.checklist.refresh(), widget.wall.refresh()]),
       child: ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 180),
       children: [
@@ -265,6 +273,8 @@ class _HomeTabState extends State<_HomeTab> {
         StartCard(checklist: widget.checklist),
         const SizedBox(height: 16),
         TripCard(trips: widget.trips, onViewPassengers: widget.onViewPassengers),
+        const SizedBox(height: 20),
+        WallHomeCard(wall: widget.wall, onOpen: widget.onOpenWall),
       ],
       ),
     );
@@ -283,29 +293,6 @@ class _Avatar extends StatelessWidget {
         child: Text(initials.isEmpty ? 'WZ' : initials,
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: dark ? Colors.white : C.deepCyan)),
       );
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.icon, required this.titleKey});
-  final IconData icon;
-  final String titleKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 56, color: C.deepCyan),
-          const SizedBox(height: 16),
-          Text(context.t(titleKey), style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          Text(context.t('coming_soon'), textAlign: TextAlign.center, style: tt.bodyLarge?.copyWith(color: C.muted)),
-        ]),
-      ),
-    );
-  }
 }
 
 class _MenuTab extends StatelessWidget {
