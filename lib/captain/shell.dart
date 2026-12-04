@@ -10,6 +10,7 @@ import 'fuel.dart';
 import 'i18n.dart';
 import 'login_screen.dart';
 import 'me.dart';
+import 'safety.dart';
 import 'theme.dart';
 import 'trips.dart';
 import 'wall.dart';
@@ -47,6 +48,7 @@ class _ShellState extends State<Shell> {
   late final TripController _trips;
   late final ChecklistController _checklist;
   late final WallController _wall;
+  late final SafetyWatch _safety;
   Timer? _retry;
 
   @override
@@ -64,6 +66,7 @@ class _ShellState extends State<Shell> {
     _trips = TripController(widget.api, widget.onLoggedOut)..refresh();
     _checklist = ChecklistController(widget.api, widget.capture, widget.onLoggedOut)..refresh();
     _wall = WallController(widget.api, widget.onLoggedOut)..refresh();
+    _safety = SafetyWatch(widget.api, widget.capture)..start();
   }
 
   @override
@@ -73,6 +76,7 @@ class _ShellState extends State<Shell> {
     _trips.dispose();
     _checklist.dispose();
     _wall.dispose();
+    _safety.dispose();
     super.dispose();
   }
 
@@ -105,6 +109,7 @@ class _ShellState extends State<Shell> {
           )),
           ]),
         ),
+        Positioned(left: 16, right: 16, top: MediaQuery.paddingOf(context).top + 12, child: SafetyAlertCard(watch: _safety)),
         Positioned(right: 16, bottom: 16, child: _FloatingButtons(onSos: () => showSos(context, widget.api, widget.capture, widget.onLoggedOut))),
       ]),
       bottomNavigationBar: _NavBar(index: _index, onTap: (i) => setState(() => _index = i)),

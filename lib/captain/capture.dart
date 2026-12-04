@@ -12,8 +12,24 @@ import 'i18n.dart';
 import 'theme.dart';
 
 /// Camera, on-phone AI and location, behind plain functions so tests can swap them.
+/// One GPS reading while driving.
+class Fix {
+  const Fix(this.lat, this.lng, this.speedKmh, this.altitude, this.time);
+  final double lat;
+  final double lng;
+  final double speedKmh;
+  final double altitude; // metres; 0 = unknown on many phones
+  final DateTime time;
+}
+
+Stream<Fix> _noPositions() => const Stream.empty();
+
 class Capture {
-  const Capture({required this.photo, required this.countFaces, required this.readText, required this.location, required this.faceYaw});
+  const Capture({required this.photo, required this.countFaces, required this.readText, required this.location, required this.faceYaw,
+      this.positions = _noPositions});
+
+  /// GPS readings while the app is open (safety alerts). Empty if location isn't allowed.
+  final Stream<Fix> Function() positions;
 
   /// Live camera only (no gallery). Null if the driver backs out.
   final Future<Uint8List?> Function(BuildContext context, {required bool selfie, required String hintKey}) photo;
@@ -70,6 +86,15 @@ class Capture {
           } catch (_) {
             return null; // location helps the review, but never blocks the driver
           }
+        },
+        positions: () async* {
+          var p = await Geolocator.checkPermission();
+          if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
+          if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return;
+          // shortcut: foreground only (no background service); drivers keep the app open on the dashboard
+          yield* Geolocator.getPositionStream(locationSettings: const LocationSettings(distanceFilter: 10))
+              .where((pos) => pos.speed >= 0)
+              .map((pos) => Fix(pos.latitude, pos.longitude, pos.speed * 3.6, pos.altitude, pos.timestamp));
         },
       );
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -13,6 +14,7 @@ import 'package:wizzridedriverapp/captain/capture.dart';
 import 'package:wizzridedriverapp/captain/fuel.dart';
 import 'package:wizzridedriverapp/captain/i18n.dart';
 import 'package:wizzridedriverapp/captain/me.dart';
+import 'package:wizzridedriverapp/captain/safety.dart';
 import 'package:wizzridedriverapp/main_captain.dart';
 
 import 'captain_screens_test.dart' as screens;
@@ -136,6 +138,11 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
       case '/wall/delete':
         posts.removeWhere((p) => p['id'] == body['id']);
         return ok({'posts': posts});
+      case '/safety/limits':
+        return ok({'defaults': {'hill': 40, 'plain': 60, 'hill_altitude_m': 400, 'over_by': 5, 'drive_hours': 4, 'break_minutes': 15},
+          'zones': [], 'osm_date': '2026-12-04T06:50:27Z', 'points': [[27.33, 88.61, 30]]});
+      case '/safety/event':
+        return ok({'saved': true});
       case '/fuel':
         if (req.method == 'POST') {
           final f = latin1.decode(req.bodyBytes);
@@ -307,6 +314,78 @@ void main() {
     await tester.runAsync(() => api.flush());
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('offline_banner')), findsNothing);
+  });
+
+  test('item 8c: speed limit at a place — correction, OSM road, then hill/plain', () {
+    final l = SpeedLimits({
+      'defaults': {'hill': 40, 'plain': 60, 'hill_altitude_m': 400},
+      'zones': [{'name': 'MG Marg', 'lat': 27.3289, 'lng': 88.6122, 'radius_m': 200, 'limit': 20}],
+      'points': [[27.3300, 88.6100, 30], [27.3309, 88.6100, 30], [26.7000, 88.4200, 65]],
+    });
+    expect(l.at(27.3290, 88.6120, 1600), 20); // inside the correction
+    expect(l.at(27.33045, 88.61005, 1600), 30); // on the OSM road (~50 m from a point)
+    expect(l.at(27.3400, 88.6200, 1650), 40); // hill road not in OSM
+    expect(l.at(26.7100, 88.4300, 120), 60); // plains
+    expect(l.at(26.7003, 88.4201, 120), 65);
+    expect(l.at(27.3400, 88.6200, 0), 60); // altitude unknown: the lenient limit
+    expect(SpeedLimits({}).at(27.34, 88.62, 1650), 40); // nothing from the server yet: defaults
+  });
+
+  test('item 8c: alerts after 10 s over the limit and after 4 h without a break', () {
+    final alerts = <SafetyAlert>[];
+    final m = SafetyMonitor(SpeedLimits({}), alerts.add);
+    final t0 = DateTime(2026, 12, 4, 6);
+    Fix at(int sec, double kmh) => Fix(27.34, 88.62, kmh, 1650, t0.add(Duration(seconds: sec)));
+    for (final s in [0, 5, 9]) {
+      m.onFix(at(s, 58));
+    }
+    expect(alerts, isEmpty); // 45 km/h is still within 40 + 5; 58 for only 9 s
+    m.onFix(at(10, 58));
+    expect(alerts.single.kind, 'speeding');
+    expect((alerts.single.speed, alerts.single.limit), (58, 40));
+    m.onFix(at(60, 60));
+    expect(alerts, hasLength(1)); // at most one every 2 minutes
+    m.onFix(at(70, 38));
+    m.onFix(at(75, 58));
+    expect(alerts, hasLength(1)); // dipped below: the 10 s start again
+
+    alerts.clear();
+    final d = SafetyMonitor(SpeedLimits({}), alerts.add);
+    Fix min(int m) => Fix(27.34, 88.62, 30, 1650, t0.add(Duration(minutes: m)));
+    for (var i = 0; i <= 120; i++) {
+      d.onFix(min(i));
+    }
+    for (var i = 136; i <= 370; i++) {
+      d.onFix(min(i)); // a 16-minute stop at 2 h resets the clock
+    }
+    expect(alerts, isEmpty);
+    d.onFix(min(376));
+    expect(alerts.single.kind, 'long_drive');
+    expect(alerts.single.minutes, 240);
+  });
+
+  testWidgets('item 8c: the alert shows, is logged for the digest, and closes on tap', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 860));
+    final log = <http.Request>[];
+    final gps = StreamController<Fix>();
+    final cap = fakeCapture();
+    final api = Api(client: fakeServer(log: log), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: Capture(photo: cap.photo, countFaces: cap.countFaces,
+        readText: cap.readText, location: cap.location, faceYaw: cap.faceYaw, positions: () => gps.stream)));
+    await tester.pumpAndSettle();
+    final t0 = DateTime(2026, 12, 4, 7);
+    for (final s in [0, 6, 12]) {
+      gps.add(Fix(27.3301, 88.6100, 44, 1650, t0.add(Duration(seconds: s)))); // OSM road limit 30
+    }
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('safety_alert')), findsOneWidget);
+    expect(find.text('44 km/h here. Limit 30 km/h.'), findsOneWidget);
+    final ev = log.lastWhere((r) => r.url.path == '/safety/event');
+    expect(jsonDecode(ev.body), allOf(containsPair('kind', 'speeding'), containsPair('speed', 44), containsPair('limit', 30), contains('at')));
+    await tester.tap(find.byKey(const Key('safety_alert')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('safety_alert')), findsNothing);
+    await gps.close();
   });
 
   testWidgets('log in, switch to Hindi, log out', (tester) async {

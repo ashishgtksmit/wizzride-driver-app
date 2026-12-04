@@ -115,7 +115,7 @@ class Api {
 
   // Offline mode: screens show the last saved copy of these lists, and trip actions
   // (board, drop, no-show) are saved on the phone and sent in order once back online.
-  static const _cachedPaths = {'/trips/today', '/checklist/today', '/me', '/me/ratings', '/leave', '/wall', '/fuel'};
+  static const _cachedPaths = {'/trips/today', '/checklist/today', '/me', '/me/ratings', '/leave', '/wall', '/fuel', '/safety/limits'};
 
   /// True after a request failed for lack of internet; false again after any answer from the server.
   final offline = ValueNotifier<bool>(false);
@@ -282,7 +282,7 @@ class Api {
       } on ApiException catch (e) {
         if (e.code == 'NO_INTERNET' || e.status >= 500 || e.loggedOut) return; // try again later
         // shortcut: a drop that reached the server just before the line broke can come back as NOT_ON_YOUR_TRIP; shown as refused
-        rejected.value = [...rejected.value, '${(item['body'] as Map)['pnr']}: ${e.message}'];
+        rejected.value = [...rejected.value, '${(item['body'] as Map)['pnr'] ?? (item['body'] as Map)['kind']}: ${e.message}'];
       }
       await _outbox((b) => b.isNotEmpty ? b.removeAt(0) : null);
     }
@@ -373,6 +373,11 @@ class Api {
         'source': typed ? 'manual' : 'ocr',
         if (ocrText != null && ocrText.isNotEmpty) 'ocr_text': ocrText,
       }, {'photo': photo}))['flag'] as String?;
+
+  // Safety alerts (captain-v1): limits are saved on the phone; alerts are logged for the weekly digest, offline too
+  Future<Map<String, dynamic>> safetyLimits() => _send('GET', '/safety/limits', null, captainBase);
+  Future<void> safetyEvent(Map<String, dynamic> event) =>
+      _queueable('/safety/event', {...event, 'at': DateTime.now().toUtc().toIso8601String()});
 
   // Start checklist + odometer (captain-v1)
   Future<Checklist> checklist() async => Checklist(await _send('GET', '/checklist/today', null, captainBase));
