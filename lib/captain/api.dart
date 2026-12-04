@@ -230,6 +230,17 @@ class Api {
   Future<void> noShow(String pnr) => _send('POST', '/trips/no-show', {'pnr': pnr}, captainBase);
   Future<void> call(String pnr) => _send('POST', '/trips/call', {'pnr': pnr}, captainBase);
 
+  // Profile, documents, ratings, leave, SOS (captain-v1)
+  Future<Map<String, dynamic>> profile() => _send('GET', '/me', null, captainBase);
+  Future<Map<String, dynamic>> ratings() => _send('GET', '/me/ratings', null, captainBase);
+  Future<List<Map<String, dynamic>>> leaves() async =>
+      [for (final l in (await _send('GET', '/leave', null, captainBase))['leaves'] as List) (l as Map).cast<String, dynamic>()];
+  Future<void> applyLeave(DateTime start, DateTime end, String reason) => _send('POST', '/leave',
+      {'start': _ymd(start), 'end': _ymd(end), 'reason': reason}, captainBase);
+  Future<void> sos(String kind, double? lat, double? lng) =>
+      _send('POST', '/sos', {'kind': kind, if (lat != null) 'lat': lat, if (lng != null) 'lng': lng}, captainBase);
+  static String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
   // Start checklist + odometer (captain-v1)
   Future<Checklist> checklist() async => Checklist(await _send('GET', '/checklist/today', null, captainBase));
   Future<Checklist> selfie(Uint8List photo, int faces, {bool accept = false}) async => Checklist(await _send(

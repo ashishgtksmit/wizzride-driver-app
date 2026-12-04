@@ -89,6 +89,26 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
                   trip('sightseeing:d7', 'sightseeing', 'Tsomgo Lake & Baba Mandir', 'MG Marg Taxi Stand', 'Tsomgo Lake'),
                 ],
         });
+      case '/me':
+        return ok({'name': 'Ashish Mittal', 'photo': null, 'captain_id': 'WZ-C-0476', 'trips_completed': 812, 'joined': '2021-04-01',
+          'licence_no': 'SK0120210001234', 'blood_group': 'B+', 'emergency_contact': 'Rita (Wife)', 'car': {'number': 'SK01P1234', 'type': 'Innova'},
+          'documents': [
+            {'key': 'insuranceExpiry', 'label': 'Insurance', 'expiry': '2026-12-13', 'days_left': 10, 'state': 'soon'},
+            {'key': 'pollutionExpiry', 'label': 'Pollution (PUC)', 'expiry': '2026-12-01', 'days_left': -2, 'state': 'expired'},
+            {'key': 'rcBookExpiry', 'label': 'RC book', 'expiry': '2030-05-01', 'days_left': 1245, 'state': 'ok'},
+          ]});
+      case '/me/ratings':
+        return ok({'count': 128, 'overall': 4.7, 'categories': {'behaviour': 4.8, 'punctuality': 4.6, 'cleanliness': 4.7, 'car_condition': 4.6},
+          'stars': {'1': 1, '2': 1, '3': 5, '4': 16, '5': 105},
+          'recent': [{'name': 'Ravi', 'date': '2026-12-02', 'rating': 5, 'comment': 'Very safe driving on the hill roads.'}]});
+      case '/leave':
+        if (req.method == 'POST') return body['reason'] == 'overlap' ? fail('LEAVE_REFUSED', 409, 'Leave request overlaps with an already approved leave.') : ok({'leaves': []});
+        return ok({'leaves': [
+          {'start': '2099-12-20', 'end': '2099-12-22', 'days': 3, 'reason': 'Family function', 'status': 'APPROVED', 'applied': '2026-12-01 10:00:00'},
+          {'start': '2026-01-05', 'end': '2026-01-05', 'days': 1, 'reason': 'Doctor', 'status': 'PENDING', 'applied': '2026-01-01 10:00:00'},
+        ]});
+      case '/sos':
+        return ok({'sent': true});
       case '/checklist/today':
         return ok(clState());
       case '/checklist/selfie':
@@ -423,6 +443,67 @@ void main() {
     expect(latin1.decode(log.last.bodyBytes), contains('name="accept"\r\n\r\n1'));
     expect(log.where((r) => r.url.path == '/checklist/selfie').length, 3);
     expect(find.text(kStrings['en']!['saved']!), findsOneWidget);
+  });
+
+  testWidgets('item 6: ratings tab, profile, documents, leave request and SOS', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    final log = <http.Request>[];
+    final api = Api(client: fakeServer(log: log), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('tab_ratings')));
+    await tester.pumpAndSettle();
+    expect(find.text('4.7'), findsOneWidget);
+    expect(find.text('Very safe driving on the hill roads.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tab_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('My documents'));
+    await tester.pumpAndSettle();
+    expect(find.text('10 days left'), findsOneWidget);
+    expect(find.text('Expired'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('My profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rita (Wife)'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Leave requests'));
+    await tester.pumpAndSettle();
+    expect(find.text('Approved'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('leave_new')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick your leave dates'), findsOneWidget);
+    await tester.tap(find.text('20').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('22').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('leave_reason')), 'overlap');
+    await tester.tap(find.byKey(const Key('leave_send')));
+    await tester.pumpAndSettle();
+    expect(find.text('Leave request overlaps with an already approved leave.'), findsOneWidget); // the old system's own words
+    final leaveReq = log.lastWhere((r) => r.url.path == '/leave' && r.method == 'POST');
+    expect(jsonDecode(leaveReq.body)['reason'], 'overlap');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('sos')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sos_call')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sos_breakdown')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sos_send')));
+    await tester.pumpAndSettle();
+    final sos = jsonDecode(log.lastWhere((r) => r.url.path == '/sos').body) as Map;
+    expect(sos, {'kind': 'breakdown', 'lat': 27.33, 'lng': 88.61});
+    expect(find.text(kStrings['en']!['sos_sent']!), findsOneWidget);
   });
 
   group('screenshots', screens.main); // writes tool/shots/*.png

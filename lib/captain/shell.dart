@@ -6,6 +6,7 @@ import 'capture.dart';
 import 'checklist.dart';
 import 'i18n.dart';
 import 'login_screen.dart';
+import 'me.dart';
 import 'theme.dart';
 import 'trips.dart';
 
@@ -69,12 +70,12 @@ class _ShellState extends State<Shell> {
               _HomeTab(driver: widget.driver, trips: _trips, checklist: _checklist, onViewPassengers: () => setState(() => _index = 1)),
               PassengersTab(trips: _trips),
               const _Placeholder(icon: Icons.sensors_rounded, titleKey: 'tab_wall'),
-              const _Placeholder(icon: Icons.star_outline_rounded, titleKey: 'tab_ratings'),
+              RatingsTab(api: widget.api, onLoggedOut: widget.onLoggedOut),
               _MenuTab(api: widget.api, driver: widget.driver, onLoggedOut: widget.onLoggedOut),
             ]),
           ),
         ),
-        Positioned(right: 16, bottom: 16, child: _FloatingButtons()),
+        Positioned(right: 16, bottom: 16, child: _FloatingButtons(onSos: () => showSos(context, widget.api, widget.capture, widget.onLoggedOut))),
       ]),
       bottomNavigationBar: _NavBar(index: _index, onTap: (i) => setState(() => _index = i)),
     );
@@ -137,6 +138,9 @@ class _NavBar extends StatelessWidget {
 }
 
 class _FloatingButtons extends StatelessWidget {
+  const _FloatingButtons({required this.onSos});
+  final VoidCallback onSos;
+
   @override
   Widget build(BuildContext context) {
     return Column(mainAxisSize: MainAxisSize.min, children: [
@@ -158,7 +162,7 @@ class _FloatingButtons extends StatelessWidget {
         label: context.t('sos'),
         size: 68,
         ring: true,
-        onTap: () => comingSoon(context), // shortcut: real SOS arrives in build item 6
+        onTap: onSos,
       ),
       const SizedBox(height: 2),
       Text(context.t('sos'), style: const TextStyle(color: C.red, fontWeight: FontWeight.w800, fontSize: 13)),
@@ -321,6 +325,17 @@ class _MenuTab extends StatelessWidget {
     ('policies', Icons.policy_outlined),
   ];
 
+  void _open(BuildContext context, String key) {
+    final Widget? screen = switch (key) {
+      'my_profile' => ProfileScreen(api: api, onLoggedOut: onLoggedOut),
+      'my_documents' => DocumentsScreen(api: api, onLoggedOut: onLoggedOut),
+      'calendar' || 'leave_requests' => LeaveScreen(api: api, onLoggedOut: onLoggedOut), // shortcut: calendar = leave list, until trips history (item 9)
+      _ => null,
+    };
+    if (screen == null) return comingSoon(context);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+  }
+
   Future<void> _logout(BuildContext context) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -384,7 +399,7 @@ class _MenuTab extends StatelessWidget {
         CardBox(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(children: [
-            for (final (key, icon) in _items) row(key, icon, () => comingSoon(context)),
+            for (final (key, icon) in _items) row(key, icon, () => _open(context, key)),
             const Divider(height: 1, color: C.line),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
