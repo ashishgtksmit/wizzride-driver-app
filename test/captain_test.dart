@@ -138,6 +138,17 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
       case '/wall/delete':
         posts.removeWhere((p) => p['id'] == body['id']);
         return ok({'posts': posts});
+      case '/points':
+        return ok({
+          'week': {'from': '2026-11-30', 'to': '2026-12-06', 'points': 18,
+            'parts': {'checklist': 10, 'clean': 0, 'ratings': 1, 'fuel': 2, 'mileage': 10, 'training': 0, 'speeding': -5, 'long_drive': 0}},
+          'streak': 3,
+          'badges': [{'badge': 'first_week', 'period': null, 'earned_at': '2026-12-04 09:00:00'}],
+          'all_badges': ['first_week', 'on_a_roll', 'iron_streak', 'safe_hands', 'crowd_favourite', 'fuel_keeper', 'road_guardian', 'top3'],
+          'leaderboard': {'top': [{'rank': 1, 'name': 'Tenzin B.', 'points': 40, 'me': false}, {'rank': 2, 'name': 'Ashish M.', 'points': 18, 'me': true}],
+            'my_rank': 2, 'drivers': 2},
+          'mileage': {'car': 'SK01P1234', 'car_type': 'Innova', 'today_km': 100, 'last_fill': 12.0, 'month': 12.0, 'model_avg': 11.0},
+        });
       case '/safety/limits':
         return ok({'defaults': {'hill': 40, 'plain': 60, 'hill_altitude_m': 400, 'over_by': 5, 'drive_hours': 4, 'break_minutes': 15},
           'zones': [], 'osm_date': '2026-12-04T06:50:27Z', 'points': [[27.33, 88.61, 30]]});
@@ -150,7 +161,9 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
           fuel.insert(0, {'id': fuel.length + 1, 'day': '2026-12-04', 'car': 'SK01P1234', 'litres': double.parse(field('litres')),
             'rate': double.parse(field('rate')), 'amount': double.parse(field('amount')), 'odometer': null, 'flag': null, 'created_at': '2026-12-04 10:00:00'});
         }
+        final body = latin1.decode(req.bodyBytes);
         return ok({'entries': fuel, 'flag': null,
+          'km_per_litre': req.method == 'POST' && body.contains('name="full_tank"\r\n\r\n1') && body.contains('name="odometer"') ? 12.0 : null,
           'month': {'litres': fuel.fold<double>(0, (a, e) => a + (e['litres'] as double)), 'amount': fuel.fold<double>(0, (a, e) => a + (e['amount'] as double)), 'count': fuel.length}});
       case '/sos':
         return ok({'sent': true});
@@ -393,6 +406,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('safety_alert')), findsNothing);
     await gps.close();
+  });
+
+  testWidgets('item 8d: mileage card, streak, leaderboard, achievements; full tank needs the meter', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    final log = <http.Request>[];
+    final api = Api(client: fakeServer(log: log), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture(text: 'RATE/LTR: 89.62\nVOLUME(L): 33.47\nAMOUNT(Rs): 3000.00')));
+    await tester.pumpAndSettle();
+    expect(find.text('3-day streak'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const Key('mileage_card')), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.byKey(const Key('mileage_card')), findsOneWidget);
+    expect(find.text('Better than the Innova average of 11 km/l. Well done!'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const Key('leaderboard_home')), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('You are #2 of 2 this week.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('leaderboard_home')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('week_total')), findsOneWidget);
+    expect(find.text('Speeding'), findsOneWidget);
+    expect(find.text('-5'), findsOneWidget);
+    expect(find.text('Training'), findsNothing); // zero lines are hidden
+    expect(tester.widget<Opacity>(find.byKey(const Key('badge_first_week'))).opacity, 1);
+    expect(tester.widget<Opacity>(find.byKey(const Key('badge_iron_streak'))).opacity, lessThan(1));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // fuel: a full tank without the meter reading is stopped on the phone; with it, the km/l is shown
+    await tester.tap(find.byKey(const Key('tab_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fuel log'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fuel_add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fuel_save')));
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['en']!['fuel_need_odo']!), findsOneWidget);
+    expect(log.where((r) => r.url.path == '/fuel' && r.method == 'POST'), isEmpty);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.tap(find.byKey(const Key('fuel_add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('fuel_odometer')), '52300');
+    await tester.tap(find.byKey(const Key('fuel_save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved. Mileage 12.0 km/l.'), findsOneWidget);
   });
 
   testWidgets('log in, switch to Hindi, log out', (tester) async {
@@ -792,7 +848,7 @@ void main() {
     await tester.tap(find.byKey(const Key('fuel_save')));
     await tester.pumpAndSettle();
     final body = latin1.decode(log.lastWhere((r) => r.url.path == '/fuel' && r.method == 'POST').bodyBytes);
-    for (final part in ['name="litres"\r\n\r\n33.47', 'name="rate"\r\n\r\n89.62', 'name="amount"\r\n\r\n3000.0', 'name="odometer"\r\n\r\n52300', 'name="source"\r\n\r\nocr', 'name="photo"']) {
+    for (final part in ['name="full_tank"\r\n\r\n1', 'name="litres"\r\n\r\n33.47', 'name="rate"\r\n\r\n89.62', 'name="amount"\r\n\r\n3000.0', 'name="odometer"\r\n\r\n52300', 'name="source"\r\n\r\nocr', 'name="photo"']) {
       expect(body, contains(part));
     }
     await tester.pump(const Duration(seconds: 1));

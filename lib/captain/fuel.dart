@@ -62,9 +62,10 @@ class FuelScreen extends StatelessWidget {
       'amount': TextEditingController(text: fmt(read.amount)),
       'odometer': TextEditingController(),
     };
+    var full = true; // fill to fill mileage needs full tanks; part fills count into the next one
     final ok = await showDialog<bool>(
       context: context,
-      builder: (d) => AlertDialog(
+      builder: (d) => StatefulBuilder(builder: (d, setD) => AlertDialog(
         title: Text(d.t('fuel_confirm')),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -80,6 +81,13 @@ class FuelScreen extends StatelessWidget {
                   decoration: InputDecoration(labelText: d.t('fuel_$k')),
                 ),
               ),
+            SwitchListTile(
+              key: const Key('fuel_full'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(d.t('fuel_full_tank')),
+              value: full,
+              onChanged: (v) => setD(() => full = v),
+            ),
           ]),
         ),
         actions: [
@@ -91,15 +99,19 @@ class FuelScreen extends StatelessWidget {
             child: Text(d.t('save')),
           ),
         ],
-      ),
+      )),
     );
     if (ok != true || !context.mounted) return;
     final v = {for (final e in c.entries) e.key: double.tryParse(e.value.text.trim())};
     if (v['litres'] == null || v['rate'] == null || v['amount'] == null) return showMessage(context, context.t('err_INVALID_INPUT'));
+    if (full && v['odometer'] == null) return showMessage(context, context.t('fuel_need_odo'));
     final typed = fmt(read.litres) != c['litres']!.text || fmt(read.rate) != c['rate']!.text || fmt(read.amount) != c['amount']!.text;
     try {
-      final flag = await api.addFuel(photo, v['litres']!, v['rate']!, v['amount']!, v['odometer']?.round(), typed: typed, ocrText: text);
-      if (context.mounted) showMessage(context, context.t(flag == null ? 'saved' : 'fuel_flagged'));
+      final r = await api.addFuel(photo, v['litres']!, v['rate']!, v['amount']!, v['odometer']?.round(), typed: typed, ocrText: text, fullTank: full);
+      if (context.mounted) {
+        showMessage(context, r.flag != null ? context.t('fuel_flagged')
+            : r.kmpl != null ? context.t('fuel_kmpl', {'v': '${r.kmpl}'}) : context.t('saved'));
+      }
       reload();
     } on ApiException catch (e) {
       if (e.loggedOut) return onLoggedOut();

@@ -10,6 +10,7 @@ import 'fuel.dart';
 import 'i18n.dart';
 import 'login_screen.dart';
 import 'me.dart';
+import 'points.dart';
 import 'safety.dart';
 import 'theme.dart';
 import 'trips.dart';
@@ -49,6 +50,7 @@ class _ShellState extends State<Shell> {
   late final ChecklistController _checklist;
   late final WallController _wall;
   late final SafetyWatch _safety;
+  late final PointsController _points;
   Timer? _retry;
 
   @override
@@ -67,6 +69,7 @@ class _ShellState extends State<Shell> {
     _checklist = ChecklistController(widget.api, widget.capture, widget.onLoggedOut)..refresh();
     _wall = WallController(widget.api, widget.onLoggedOut)..refresh();
     _safety = SafetyWatch(widget.api, widget.capture)..start();
+    _points = PointsController(widget.api, widget.onLoggedOut)..refresh();
   }
 
   @override
@@ -77,6 +80,7 @@ class _ShellState extends State<Shell> {
     _checklist.dispose();
     _wall.dispose();
     _safety.dispose();
+    _points.dispose();
     super.dispose();
   }
 
@@ -97,14 +101,14 @@ class _ShellState extends State<Shell> {
           child: Column(children: [
             _OfflineBanner(api: widget.api),
             Expanded(child: ListenableBuilder(
-            listenable: Listenable.merge([_trips, _checklist, _wall]), // rebuild the tabs when the trip or checklist changes
+            listenable: Listenable.merge([_trips, _checklist, _wall, _points]), // rebuild the tabs when the trip or checklist changes
             builder: (context, _) => IndexedStack(index: _index, children: [
-              _HomeTab(driver: widget.driver, trips: _trips, checklist: _checklist, wall: _wall,
+              _HomeTab(driver: widget.driver, trips: _trips, checklist: _checklist, wall: _wall, points: _points,
                   onViewPassengers: () => setState(() => _index = 1), onOpenWall: () => setState(() => _index = 2)),
               PassengersTab(trips: _trips),
               WallTab(wall: _wall),
               RatingsTab(api: widget.api, onLoggedOut: widget.onLoggedOut),
-              _MenuTab(api: widget.api, capture: widget.capture, driver: widget.driver, onLoggedOut: widget.onLoggedOut),
+              _MenuTab(api: widget.api, capture: widget.capture, driver: widget.driver, points: _points, onLoggedOut: widget.onLoggedOut),
             ]),
           )),
           ]),
@@ -275,12 +279,13 @@ class _RoundButton extends StatelessWidget {
 }
 
 class _HomeTab extends StatefulWidget {
-  const _HomeTab({required this.driver, required this.trips, required this.checklist, required this.wall,
+  const _HomeTab({required this.driver, required this.trips, required this.checklist, required this.wall, required this.points,
       required this.onViewPassengers, required this.onOpenWall});
   final Driver driver;
   final TripController trips;
   final ChecklistController checklist;
   final WallController wall;
+  final PointsController points;
   final VoidCallback onViewPassengers;
   final VoidCallback onOpenWall;
 
@@ -299,7 +304,7 @@ class _HomeTabState extends State<_HomeTab> {
     final name = widget.driver.firstName.isEmpty ? 'Captain' : widget.driver.firstName;
     return RefreshIndicator(
       color: C.cyan,
-      onRefresh: () => Future.wait([widget.trips.refresh(), widget.checklist.refresh(), widget.wall.refresh()]),
+      onRefresh: () => Future.wait([widget.trips.refresh(), widget.checklist.refresh(), widget.wall.refresh(), widget.points.refresh()]),
       child: ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 180),
       children: [
@@ -312,6 +317,7 @@ class _HomeTabState extends State<_HomeTab> {
                   style: tt.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5)),
               const SizedBox(height: 4),
               Text(context.t('ready'), style: tt.bodyLarge?.copyWith(color: C.muted)),
+              if (widget.points.data != null) ...[const SizedBox(height: 8), StreakChip(points: widget.points)],
             ]),
           ),
           _Avatar(initials: widget.driver.initials),
@@ -349,8 +355,14 @@ class _HomeTabState extends State<_HomeTab> {
         ],
         const SizedBox(height: 16),
         TripCard(trips: widget.trips, onViewPassengers: widget.onViewPassengers),
+        if (widget.points.mileage != null) ...[const SizedBox(height: 16), MileageCard(points: widget.points)], // "Your day stats" slot
         const SizedBox(height: 20),
         WallHomeCard(wall: widget.wall, onOpen: widget.onOpenWall),
+        const SizedBox(height: 16),
+        LeaderboardHomeCard(points: widget.points, onOpen: () {
+          widget.points.refresh();
+          Navigator.of(context).push(MaterialPageRoute(builder: (_) => AchievementsScreen(points: widget.points)));
+        }),
       ],
       ),
     );
@@ -372,8 +384,9 @@ class _Avatar extends StatelessWidget {
 }
 
 class _MenuTab extends StatelessWidget {
-  const _MenuTab({required this.api, required this.capture, required this.driver, required this.onLoggedOut});
+  const _MenuTab({required this.api, required this.capture, required this.driver, required this.points, required this.onLoggedOut});
   final Api api;
+  final PointsController points;
   final Capture capture;
   final Driver driver;
   final VoidCallback onLoggedOut;
@@ -393,6 +406,7 @@ class _MenuTab extends StatelessWidget {
     final Widget? screen = switch (key) {
       'my_profile' => ProfileScreen(api: api, onLoggedOut: onLoggedOut),
       'my_documents' => DocumentsScreen(api: api, onLoggedOut: onLoggedOut),
+      'achievements' => AchievementsScreen(points: points..refresh()),
       'fuel_log' => FuelScreen(api: api, capture: capture, onLoggedOut: onLoggedOut),
       'calendar' || 'leave_requests' => LeaveScreen(api: api, onLoggedOut: onLoggedOut), // shortcut: calendar = leave list, until trips history (item 9)
       _ => null,

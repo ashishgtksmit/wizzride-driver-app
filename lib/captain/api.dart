@@ -115,7 +115,7 @@ class Api {
 
   // Offline mode: screens show the last saved copy of these lists, and trip actions
   // (board, drop, no-show) are saved on the phone and sent in order once back online.
-  static const _cachedPaths = {'/trips/today', '/checklist/today', '/me', '/me/ratings', '/leave', '/wall', '/fuel', '/safety/limits'};
+  static const _cachedPaths = {'/trips/today', '/checklist/today', '/me', '/me/ratings', '/leave', '/wall', '/fuel', '/safety/limits', '/points'};
 
   /// True after a request failed for lack of internet; false again after any answer from the server.
   final offline = ValueNotifier<bool>(false);
@@ -362,17 +362,23 @@ class Api {
 
   // Fuel log (captain-v1)
   Future<Map<String, dynamic>> fuel() => _send('GET', '/fuel', null, captainBase);
-  /// Saves a fill-up; returns the server's flag (odd numbers, saved anyway) or null.
-  Future<String?> addFuel(Uint8List photo, double litres, double rate, double amount, int? odometer,
-          {required bool typed, String? ocrText}) async =>
-      (await _send('POST', '/fuel', null, captainBase, {
-        'litres': '$litres',
-        'rate': '$rate',
-        'amount': '$amount',
-        if (odometer != null) 'odometer': '$odometer',
-        'source': typed ? 'manual' : 'ocr',
-        if (ocrText != null && ocrText.isNotEmpty) 'ocr_text': ocrText,
-      }, {'photo': photo}))['flag'] as String?;
+  /// Saves a fill-up; returns the server's flag (odd numbers, saved anyway) and the fill-to-fill km/l, if any.
+  Future<({String? flag, double? kmpl})> addFuel(Uint8List photo, double litres, double rate, double amount, int? odometer,
+      {required bool typed, String? ocrText, bool fullTank = true}) async {
+    final r = await _send('POST', '/fuel', null, captainBase, {
+      'litres': '$litres',
+      'rate': '$rate',
+      'amount': '$amount',
+      if (odometer != null) 'odometer': '$odometer',
+      'source': typed ? 'manual' : 'ocr',
+      'full_tank': fullTank ? '1' : '0',
+      if (ocrText != null && ocrText.isNotEmpty) 'ocr_text': ocrText,
+    }, {'photo': photo});
+    return (flag: r['flag'] as String?, kmpl: (r['km_per_litre'] as num?)?.toDouble());
+  }
+
+  // Points, streak, badges, leaderboard, mileage card (captain-v1)
+  Future<Map<String, dynamic>> points() => _send('GET', '/points', null, captainBase);
 
   // Safety alerts (captain-v1): limits are saved on the phone; alerts are logged for the weekly digest, offline too
   Future<Map<String, dynamic>> safetyLimits() => _send('GET', '/safety/limits', null, captainBase);
