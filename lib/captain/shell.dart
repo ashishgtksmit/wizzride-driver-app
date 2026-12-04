@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -45,10 +47,19 @@ class _ShellState extends State<Shell> {
   late final TripController _trips;
   late final ChecklistController _checklist;
   late final WallController _wall;
+  Timer? _retry;
 
   @override
   void initState() {
     super.initState();
+    widget.api.rejected.addListener(_showRejected);
+    // Offline mode: every 30 s, send saved trip actions and reload the trip once the line is back.
+    _retry = Timer.periodic(const Duration(seconds: 30), (_) async {
+      if (!widget.api.offline.value && widget.api.pending.value == 0) return;
+      await widget.api.flush();
+      await _trips.refresh();
+    });
+    unawaited(widget.api.flush()); // actions saved before the app was closed
     // no listeners yet, so starting the loads here is safe
     _trips = TripController(widget.api, widget.onLoggedOut)..refresh();
     _checklist = ChecklistController(widget.api, widget.capture, widget.onLoggedOut)..refresh();
@@ -57,10 +68,20 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    _retry?.cancel();
+    widget.api.rejected.removeListener(_showRejected);
     _trips.dispose();
     _checklist.dispose();
     _wall.dispose();
     super.dispose();
+  }
+
+  void _showRejected() {
+    final r = widget.api.rejected.value;
+    if (r.isEmpty || !mounted) return;
+    showMessage(context, context.t('sent_rejected', {'text': r.join('\n')}));
+    widget.api.rejected.value = [];
+    unawaited(_trips.refresh());
   }
 
   @override
@@ -69,7 +90,9 @@ class _ShellState extends State<Shell> {
       body: Stack(children: [
         SafeArea(
           bottom: false,
-          child: ListenableBuilder(
+          child: Column(children: [
+            _OfflineBanner(api: widget.api),
+            Expanded(child: ListenableBuilder(
             listenable: Listenable.merge([_trips, _checklist, _wall]), // rebuild the tabs when the trip or checklist changes
             builder: (context, _) => IndexedStack(index: _index, children: [
               _HomeTab(driver: widget.driver, trips: _trips, checklist: _checklist, wall: _wall,
@@ -79,13 +102,44 @@ class _ShellState extends State<Shell> {
               RatingsTab(api: widget.api, onLoggedOut: widget.onLoggedOut),
               _MenuTab(api: widget.api, capture: widget.capture, driver: widget.driver, onLoggedOut: widget.onLoggedOut),
             ]),
-          ),
+          )),
+          ]),
         ),
         Positioned(right: 16, bottom: 16, child: _FloatingButtons(onSos: () => showSos(context, widget.api, widget.capture, widget.onLoggedOut))),
       ]),
       bottomNavigationBar: _NavBar(index: _index, onTap: (i) => setState(() => _index = i)),
     );
   }
+}
+
+/// Amber strip on every tab while offline or while saved actions wait to be sent.
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner({required this.api});
+  final Api api;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([api.offline, api.pending]),
+        builder: (context, _) {
+          final n = api.pending.value;
+          if (!api.offline.value && n == 0) return const SizedBox.shrink();
+          final text = [
+            if (api.offline.value) context.t('offline_banner'),
+            if (n > 0) context.t('pending_banner', {'n': '$n'}),
+          ].join(' ');
+          return Container(
+            key: const Key('offline_banner'),
+            width: double.infinity,
+            color: C.amber.withValues(alpha: 0.15),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            child: Row(children: [
+              Icon(api.offline.value ? Icons.cloud_off_rounded : Icons.cloud_upload_outlined, color: C.amber, size: 20),
+              const SizedBox(width: 10),
+              Expanded(child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600))),
+            ]),
+          );
+        },
+      );
 }
 
 class _NavBar extends StatelessWidget {

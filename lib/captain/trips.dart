@@ -48,7 +48,7 @@ class TripController extends ChangeNotifier {
     try {
       await job();
       await refresh();
-      return null;
+      return api.pending.value > 0 ? 'saved_offline' : null; // saved on the phone, sent when back online
     } on ApiException catch (e) {
       if (e.loggedOut) {
         onLoggedOut();

@@ -44,7 +44,7 @@ Capture fakeCapture({int faces = 1, String text = 'TRIP 0.0\n052140 km\n12:45', 
 
 /// A fake calls-v1 + captain-v1 server: OTP 123456 works for 9876543210.
 /// Today's trip has two passengers unless [noTrip]; actions change their status.
-MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checklistDone = true, bool faceMatches = true}) {
+MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checklistDone = true, bool faceMatches = true, bool Function()? down}) {
   final cl = <String, dynamic>{
     'day': '2026-12-03', 'car': {'number': 'SK01P1234', 'type': 'Innova'}, 'selfie': checklistDone, 'vehicle': checklistDone,
     'skipped': false, 'can_skip': true, 'odometer_start': checklistDone ? {'reading': 52040} : null, 'odometer_end': null,
@@ -77,6 +77,7 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
   Map<String, dynamic> post(int id) => posts.firstWhere((p) => p['id'] == id);
   Map<String, dynamic> find(String pnr) => passengers.firstWhere((p) => p['pnr'] == pnr.toUpperCase());
   return MockClient((req) async {
+    if (down?.call() ?? false) throw const SocketException('no signal');
     log?.add(req);
     final isJson = req.headers['Content-Type']?.contains('json') ?? false;
     final body = isJson && req.bodyBytes.isNotEmpty ? jsonDecode(req.body) as Map<String, dynamic> : <String, dynamic>{};
@@ -238,6 +239,74 @@ void main() {
       expect((await api.me())!.firstName, 'Ashish');
       expect(store.data['token'], 'tok');
     });
+  });
+
+  test('item 8b: offline — saved lists, trip actions saved and sent in order', () async {
+    var down = false;
+    final log = <http.Request>[];
+    final store = MemoryStore()..data['token'] = 'tok';
+    final api = Api(client: fakeServer(log: log, down: () => down), store: store, base: 'https://x', captainBase: 'https://x');
+    String status(Today t, String pnr) => t.trips.expand((t) => t.passengers).firstWhere((p) => p.pnr == pnr).status;
+
+    expect(status(await api.today(), 'AB1234'), 'waiting'); // online: saved on the phone
+    down = true;
+    expect(status(await api.today(), 'AB1234'), 'waiting'); // offline: the saved copy
+    expect(api.offline.value, isTrue);
+    await expectLater(api.ratings(), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'NO_INTERNET'))); // never loaded
+
+    await api.board('AB1234');
+    await api.drop('AB1234', 5, 'Good');
+    await api.board('ZZ9999'); // not on this trip: refused once sent
+    expect(api.pending.value, 3);
+    final t = await api.today();
+    expect(status(t, 'AB1234'), 'dropped');
+    expect(t.trips.first.dropped, 2);
+
+    down = false;
+    await api.flush();
+    expect(api.pending.value, 0);
+    expect(api.offline.value, isFalse);
+    expect([for (final r in log.where((r) => r.method == 'POST')) r.url.path], ['/trips/board', '/trips/drop', '/trips/board']);
+    expect(api.rejected.value, ['ZZ9999: msg NOT_ON_YOUR_TRIP']);
+    expect(status(await api.today(), 'AB1234'), 'dropped'); // the server agrees
+
+    await api.logout();
+    expect(store.data.keys.where((k) => k.startsWith('cache:')), isEmpty);
+  });
+
+  test('item 8b: a saved "today" list from yesterday is not shown', () async {
+    final store = MemoryStore()
+      ..data['token'] = 'tok'
+      ..data['cache:/trips/today'] = jsonEncode({'day': '2020-01-01', 'data': {'trips': []}})
+      ..data['cache:/wall'] = jsonEncode({'day': '2020-01-01', 'data': {'posts': []}});
+    final api = Api(client: fakeServer(down: () => true), store: store, base: 'https://x', captainBase: 'https://x');
+    await expectLater(api.today(), throwsA(isA<ApiException>()));
+    expect(await api.wall(), isEmpty); // older lists are still fine
+  });
+
+  testWidgets('item 8b: offline banner, boarding saved on the phone', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 860));
+    var down = false;
+    final api = Api(client: fakeServer(down: () => down), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('offline_banner')), findsNothing);
+    down = true;
+    await tester.tap(find.byKey(const Key('tab_passengers')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('board_AB1234')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('pnr')), 'AB1234');
+    await tester.tap(find.byKey(const Key('pnr_ok')));
+    await tester.pumpAndSettle();
+    expect(find.text(kStrings['en']!['saved_offline']!), findsOneWidget);
+    expect(find.byKey(const Key('board_AB1234')), findsNothing); // shown as boarded
+    expect(find.byKey(const Key('offline_banner')), findsOneWidget);
+    expect(find.textContaining('1 action(s) waiting'), findsOneWidget);
+    down = false;
+    await tester.runAsync(() => api.flush());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('offline_banner')), findsNothing);
   });
 
   testWidgets('log in, switch to Hindi, log out', (tester) async {
