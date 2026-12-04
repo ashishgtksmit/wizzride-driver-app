@@ -377,6 +377,13 @@ class Api {
     return (flag: r['flag'] as String?, kmpl: (r['km_per_litre'] as num?)?.toDouble());
   }
 
+  // Training (captain-v1): modules + progress; the server marks the quiz
+  Future<Map<String, dynamic>> training() => _send('GET', '/training', null, captainBase);
+  Future<Map<String, dynamic>> trainingVideo(String module, int pct) =>
+      _send('POST', '/training/video', {'module': module, 'pct': pct}, captainBase);
+  Future<Map<String, dynamic>> trainingQuiz(String module, List<int> answers) =>
+      _send('POST', '/training/quiz', {'module': module, 'answers': answers}, captainBase);
+
   // Points, streak, badges, leaderboard, mileage card (captain-v1)
   Future<Map<String, dynamic>> points() => _send('GET', '/points', null, captainBase);
 
@@ -426,4 +433,6 @@ class Checklist {
   /// Speeding / long drives the car's own GPS logged today, even while the app was closed.
   int get carSpeeding => ((json['car_alerts'] as Map?)?['speeding'] as num?)?.toInt() ?? 0;
   int get carLongDrives => ((json['car_alerts'] as Map?)?['long_drive'] as num?)?.toInt() ?? 0;
+  int get trainingDue => ((json['training'] as Map?)?['due'] as num?)?.toInt() ?? 0;
+  bool get trainingBlocking => (json['training'] as Map?)?['blocking'] == true;
 }

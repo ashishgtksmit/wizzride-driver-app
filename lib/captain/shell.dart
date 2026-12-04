@@ -12,6 +12,7 @@ import 'login_screen.dart';
 import 'me.dart';
 import 'points.dart';
 import 'safety.dart';
+import 'training.dart';
 import 'theme.dart';
 import 'trips.dart';
 import 'wall.dart';
@@ -337,6 +338,33 @@ class _HomeTabState extends State<_HomeTab> {
         ]),
         const SizedBox(height: 16),
         StartCard(checklist: widget.checklist),
+        if ((widget.checklist.state?.trainingDue ?? 0) > 0) ...[
+          const SizedBox(height: 12),
+          InkWell(
+            key: const Key('training_home'),
+            borderRadius: BorderRadius.circular(20),
+            onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrainingScreen(api: widget.checklist.api, onLoggedOut: widget.checklist.onLoggedOut)));
+              widget.checklist.refresh();
+            },
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: C.cyan.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+              child: Row(children: [
+                const Icon(Icons.school_outlined, color: C.deepCyan),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    [context.t('training_due', {'n': '${widget.checklist.state!.trainingDue}'}),
+                      if (widget.checklist.state!.trainingBlocking) context.t('training_blocking')].join(' '),
+                    style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: C.muted),
+              ]),
+            ),
+          ),
+        ],
         if ((widget.checklist.state?.carSpeeding ?? 0) + (widget.checklist.state?.carLongDrives ?? 0) > 0) ...[
           const SizedBox(height: 12),
           Container(
@@ -407,6 +435,7 @@ class _MenuTab extends StatelessWidget {
       'my_profile' => ProfileScreen(api: api, onLoggedOut: onLoggedOut),
       'my_documents' => DocumentsScreen(api: api, onLoggedOut: onLoggedOut),
       'achievements' => AchievementsScreen(points: points..refresh()),
+      'training' => TrainingScreen(api: api, onLoggedOut: onLoggedOut),
       'fuel_log' => FuelScreen(api: api, capture: capture, onLoggedOut: onLoggedOut),
       'calendar' || 'leave_requests' => LeaveScreen(api: api, onLoggedOut: onLoggedOut), // shortcut: calendar = leave list, until trips history (item 9)
       _ => null,

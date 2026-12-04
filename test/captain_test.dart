@@ -46,11 +46,12 @@ Capture fakeCapture({int faces = 1, String text = 'TRIP 0.0\n052140 km\n12:45', 
 
 /// A fake calls-v1 + captain-v1 server: OTP 123456 works for 9876543210.
 /// Today's trip has two passengers unless [noTrip]; actions change their status.
-MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checklistDone = true, bool faceMatches = true, bool Function()? down}) {
+MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checklistDone = true, bool faceMatches = true, bool Function()? down, int trainingDue = 0}) {
   final cl = <String, dynamic>{
     'day': '2026-12-03', 'car': {'number': 'SK01P1234', 'type': 'Innova'}, 'selfie': checklistDone, 'vehicle': checklistDone,
     'skipped': false, 'can_skip': true, 'odometer_start': checklistDone ? {'reading': 52040} : null, 'odometer_end': null,
     'last_reading': 52000, 'flag': null, 'selfie_match': null, 'car_alerts': {'speeding': 2, 'long_drive': 0},
+    'training': {'due': trainingDue, 'blocking': false},
   };
   Map<String, dynamic> clState() => cl..['ready'] = cl['selfie'] == true && cl['vehicle'] == true && cl['odometer_start'] != null;
   final passengers = noTrip
@@ -138,6 +139,18 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
       case '/wall/delete':
         posts.removeWhere((p) => p['id'] == body['id']);
         return ok({'posts': posts});
+      case '/training':
+        Map<String, dynamic> q(String t, List<String> o) => {'q': {'en': t}, 'options': {'en': o}};
+        return ok({'due': trainingDue, 'blocking': false, 'modules': [
+          {'id': 'hill_driving', 'safety': true, 'title': {'en': 'Hill driving'}, 'video': {}, 'status': 'todo',
+            'video_pct': 95, 'video_done': true, 'attempts': 0, 'quiz': [q('Who has the right of way?', ['Downhill', 'Uphill']), q('Coast in neutral?', ['Never', 'Always'])]},
+          {'id': 'captain_app', 'safety': false, 'title': {'en': 'Using the Captain app'}, 'video': {}, 'status': 'todo',
+            'video_pct': 0, 'video_done': false, 'attempts': 0, 'quiz': [q('Board how?', ['QR', 'Name'])]},
+        ]});
+      case '/training/quiz':
+        final a = body['answers'] as List;
+        final right = [a[0] == 1, a[1] == 0];
+        return ok({'score': right.every((r) => r) ? 100 : 50, 'passed': right.every((r) => r), 'results': right, 'points': right.every((r) => r) ? 20 : 0});
       case '/points':
         return ok({
           'week': {'from': '2026-11-30', 'to': '2026-12-06', 'points': 18,
@@ -449,6 +462,37 @@ void main() {
     await tester.tap(find.byKey(const Key('fuel_save')));
     await tester.pumpAndSettle();
     expect(find.text('Saved. Mileage 12.0 km/l.'), findsOneWidget);
+  });
+
+  testWidgets('item 8e: training reminder on Home, quiz unlocked after the video, marked by the server', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    final log = <http.Request>[];
+    final api = Api(client: fakeServer(log: log, trainingDue: 2), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture()));
+    await tester.pumpAndSettle();
+    expect(find.text('2 training module(s) to finish.'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('training_home')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('training_home')));
+    await tester.pumpAndSettle();
+    expect(find.text('Safety · To do'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('module_captain_app')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('video_soon')), findsOneWidget); // no video file yet
+    expect(find.byKey(const Key('watch_first')), findsOneWidget); // quiz locked until watched
+    expect(find.byKey(const Key('quiz_submit')), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('module_hill_driving')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('quiz_submit'))).onPressed, isNull); // answer every question first
+    await tester.tap(find.byKey(const Key('q0_1')));
+    await tester.tap(find.byKey(const Key('q1_0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('quiz_submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('Passed! 100% · +20 points'), findsOneWidget);
+    expect(jsonDecode(log.lastWhere((r) => r.url.path == '/training/quiz').body), {'module': 'hill_driving', 'answers': [1, 0]});
   });
 
   testWidgets('log in, switch to Hindi, log out', (tester) async {
