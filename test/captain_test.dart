@@ -10,7 +10,9 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wizzridedriverapp/captain/api.dart';
 import 'package:wizzridedriverapp/captain/capture.dart';
+import 'package:wizzridedriverapp/captain/fuel.dart';
 import 'package:wizzridedriverapp/captain/i18n.dart';
+import 'package:wizzridedriverapp/captain/me.dart';
 import 'package:wizzridedriverapp/main_captain.dart';
 
 import 'captain_screens_test.dart' as screens;
@@ -64,6 +66,7 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
     return {'key': key, 'type': type, 'title': title, 'from': from, 'to': to, 'departure': ps.first['time'],
             'total': ps.length, 'boarded': n(['boarded', 'dropped']), 'dropped': n(['dropped']), 'can_board': type != 'sightseeing', 'passengers': ps};
   }
+  final fuel = <Map<String, dynamic>>[];
   var nextId = 3;
   final posts = <Map<String, dynamic>>[
     {'id': 1, 'kind': 'hq', 'text': 'Welcome to the new Captains\' Wall!', 'pinned': true, 'author': 'Wizzride HQ', 'initials': 'HQ',
@@ -132,6 +135,15 @@ MockClient fakeServer({List<http.Request>? log, bool noTrip = false, bool checkl
       case '/wall/delete':
         posts.removeWhere((p) => p['id'] == body['id']);
         return ok({'posts': posts});
+      case '/fuel':
+        if (req.method == 'POST') {
+          final f = latin1.decode(req.bodyBytes);
+          String field(String n) => RegExp('name="$n"\r\n\r\n([^\r]*)').firstMatch(f)!.group(1)!;
+          fuel.insert(0, {'id': fuel.length + 1, 'day': '2026-12-04', 'car': 'SK01P1234', 'litres': double.parse(field('litres')),
+            'rate': double.parse(field('rate')), 'amount': double.parse(field('amount')), 'odometer': null, 'flag': null, 'created_at': '2026-12-04 10:00:00'});
+        }
+        return ok({'entries': fuel, 'flag': null,
+          'month': {'litres': fuel.fold<double>(0, (a, e) => a + (e['litres'] as double)), 'amount': fuel.fold<double>(0, (a, e) => a + (e['amount'] as double)), 'count': fuel.length}});
       case '/sos':
         return ok({'sent': true});
       case '/checklist/today':
@@ -572,6 +584,66 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('wall_home_card')), 300);
     expect(find.byKey(const Key('wall_home_card')), findsOneWidget);
+  });
+
+  testWidgets('Loaded reloads after an async action', (tester) async {
+    var n = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Loaded<int>(
+          load: () async => ++n,
+          onLoggedOut: () {},
+          builder: (context, v, reload) => [
+            Text('value $v'),
+            TextButton(onPressed: () async { await Future<void>.delayed(const Duration(milliseconds: 10)); reload(); }, child: const Text('go')),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('value 1'), findsOneWidget);
+    await tester.tap(find.text('go'));
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+    expect(find.text('value 2'), findsOneWidget);
+  });
+
+  test('fuel receipt numbers are read from common layouts', () {
+    var f = pickFuel('INDIAN OIL\nFUEL: HSD\nRATE/LTR: 89.62\nVOLUME(L): 33.47\nAMOUNT(Rs): 3000.00\nDATE 04/12/26');
+    expect([f.litres, f.rate, f.amount], [33.47, 89.62, 3000.0]);
+    f = pickFuel('HP PETROL PUMP\nPrice\n91.20\nQty\n21.93\nSale\n2000');
+    expect([f.litres, f.rate, f.amount], [21.93, 91.2, 2000.0]);
+    f = pickFuel('Rate Rs/L 90.00\nTotal 1800.00'); // litres missing: worked out
+    expect([f.litres, f.rate, f.amount], [20.0, 90.0, 1800.0]);
+    f = pickFuel('blurry photo');
+    expect([f.litres, f.rate, f.amount], [null, null, null]);
+  });
+
+  testWidgets('item 8a: fuel log from a receipt photo', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    final log = <http.Request>[];
+    final api = Api(client: fakeServer(log: log), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
+    await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: fakeCapture(text: 'RATE/LTR: 89.62\nVOLUME(L): 33.47\nAMOUNT(Rs): 3000.00')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fuel log'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fuel_add')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '33.47'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '3000'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('fuel_odometer')), '52300');
+    await tester.tap(find.byKey(const Key('fuel_save')));
+    await tester.pumpAndSettle();
+    final body = latin1.decode(log.lastWhere((r) => r.url.path == '/fuel' && r.method == 'POST').bodyBytes);
+    for (final part in ['name="litres"\r\n\r\n33.47', 'name="rate"\r\n\r\n89.62', 'name="amount"\r\n\r\n3000.0', 'name="odometer"\r\n\r\n52300', 'name="source"\r\n\r\nocr', 'name="photo"']) {
+      expect(body, contains(part));
+    }
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(log.where((r) => r.url.path == '/fuel' && r.method == 'GET').length, 2, reason: 'list reloaded after saving');
+    expect(find.textContaining('3,000'), findsWidgets);
   });
 
   group('screenshots', screens.main); // writes tool/shots/*.png

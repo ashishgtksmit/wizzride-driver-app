@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'api.dart';
 import 'capture.dart';
 import 'checklist.dart';
+import 'fuel.dart';
 import 'i18n.dart';
 import 'login_screen.dart';
 import 'me.dart';
@@ -76,7 +77,7 @@ class _ShellState extends State<Shell> {
               PassengersTab(trips: _trips),
               WallTab(wall: _wall),
               RatingsTab(api: widget.api, onLoggedOut: widget.onLoggedOut),
-              _MenuTab(api: widget.api, driver: widget.driver, onLoggedOut: widget.onLoggedOut),
+              _MenuTab(api: widget.api, capture: widget.capture, driver: widget.driver, onLoggedOut: widget.onLoggedOut),
             ]),
           ),
         ),
@@ -296,8 +297,9 @@ class _Avatar extends StatelessWidget {
 }
 
 class _MenuTab extends StatelessWidget {
-  const _MenuTab({required this.api, required this.driver, required this.onLoggedOut});
+  const _MenuTab({required this.api, required this.capture, required this.driver, required this.onLoggedOut});
   final Api api;
+  final Capture capture;
   final Driver driver;
   final VoidCallback onLoggedOut;
 
@@ -316,6 +318,7 @@ class _MenuTab extends StatelessWidget {
     final Widget? screen = switch (key) {
       'my_profile' => ProfileScreen(api: api, onLoggedOut: onLoggedOut),
       'my_documents' => DocumentsScreen(api: api, onLoggedOut: onLoggedOut),
+      'fuel_log' => FuelScreen(api: api, capture: capture, onLoggedOut: onLoggedOut),
       'calendar' || 'leave_requests' => LeaveScreen(api: api, onLoggedOut: onLoggedOut), // shortcut: calendar = leave list, until trips history (item 9)
       _ => null,
     };

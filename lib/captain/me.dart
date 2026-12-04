@@ -38,7 +38,10 @@ class _LoadedState<T> extends State<Loaded<T>> {
         throw e;
       });
 
-  void _reload() => setState(() => _f = _run());
+  // Block body: an arrow would return the Future to setState, which Flutter rejects.
+  void _reload() => setState(() {
+        _f = _run();
+      });
 
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(

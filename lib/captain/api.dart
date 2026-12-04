@@ -250,6 +250,20 @@ class Api {
   Future<List<Map<String, dynamic>>> wallReport(int id) => _posts(_send('POST', '/wall/report', {'id': id}, captainBase));
   Future<List<Map<String, dynamic>>> wallDelete(int id) => _posts(_send('POST', '/wall/delete', {'id': id}, captainBase));
 
+  // Fuel log (captain-v1)
+  Future<Map<String, dynamic>> fuel() => _send('GET', '/fuel', null, captainBase);
+  /// Saves a fill-up; returns the server's flag (odd numbers, saved anyway) or null.
+  Future<String?> addFuel(Uint8List photo, double litres, double rate, double amount, int? odometer,
+          {required bool typed, String? ocrText}) async =>
+      (await _send('POST', '/fuel', null, captainBase, {
+        'litres': '$litres',
+        'rate': '$rate',
+        'amount': '$amount',
+        if (odometer != null) 'odometer': '$odometer',
+        'source': typed ? 'manual' : 'ocr',
+        if (ocrText != null && ocrText.isNotEmpty) 'ocr_text': ocrText,
+      }, {'photo': photo}))['flag'] as String?;
+
   // Start checklist + odometer (captain-v1)
   Future<Checklist> checklist() async => Checklist(await _send('GET', '/checklist/today', null, captainBase));
   Future<Checklist> selfie(Uint8List photo, int faces, {bool accept = false}) async => Checklist(await _send(
