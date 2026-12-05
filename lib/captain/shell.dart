@@ -69,7 +69,7 @@ class _ShellState extends State<Shell> {
     _trips = TripController(widget.api, widget.onLoggedOut)..refresh();
     _checklist = ChecklistController(widget.api, widget.capture, widget.onLoggedOut)..refresh();
     _wall = WallController(widget.api, widget.onLoggedOut)..refresh();
-    _safety = SafetyWatch(widget.api, widget.capture)..start();
+    _safety = SafetyWatch(widget.api, widget.capture, () => context.getInheritedWidgetOfExactType<LangScope>()?.notifier?.value ?? 'en')..start();
     _points = PointsController(widget.api, widget.onLoggedOut)..refresh();
   }
 

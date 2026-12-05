@@ -106,9 +106,10 @@ class SafetyMonitor {
 
 /// Runs the monitor while the app is open and shows the latest alert.
 class SafetyWatch extends ChangeNotifier {
-  SafetyWatch(this.api, this.capture);
+  SafetyWatch(this.api, this.capture, this.lang);
   final Api api;
   final Capture capture;
+  final String Function() lang;
 
   SafetyAlert? alert;
   StreamSubscription<Fix>? _sub;
@@ -130,6 +131,7 @@ class SafetyWatch extends ChangeNotifier {
   void _raise(SafetyAlert a) {
     alert = a;
     HapticFeedback.vibrate();
+    capture.play('voice_${a.kind == 'speeding' ? 'slow_down' : 'take_break'}_${lang()}.mp3');
     _hide?.cancel();
     _hide = Timer(const Duration(seconds: 10), close);
     notifyListeners();

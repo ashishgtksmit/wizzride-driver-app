@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -23,10 +24,15 @@ class Fix {
 }
 
 Stream<Fix> _noPositions() => const Stream.empty();
+void _noSound(String asset) {}
+final _player = AudioPlayer();
 
 class Capture {
   const Capture({required this.photo, required this.countFaces, required this.readText, required this.location, required this.faceYaw,
-      this.positions = _noPositions});
+      this.positions = _noPositions, this.play = _noSound});
+
+  /// Plays a clip from assets/ (spoken alerts, recorded in each language so they work offline).
+  final void Function(String asset) play;
 
   /// GPS readings while the app is open (safety alerts). Empty if location isn't allowed.
   final Stream<Fix> Function() positions;
@@ -87,6 +93,7 @@ class Capture {
             return null; // location helps the review, but never blocks the driver
           }
         },
+        play: (asset) => _player.play(AssetSource(asset)).catchError((_) {}), // a missing clip must never break an alert
         positions: () async* {
           var p = await Geolocator.checkPermission();
           if (p == LocationPermission.denied) p = await Geolocator.requestPermission();

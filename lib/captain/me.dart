@@ -447,7 +447,10 @@ Future<void> showSos(BuildContext context, Api api, Capture capture, VoidCallbac
         try {
           await api.sos(kind, loc?.$1, loc?.$2);
           if (sheet.mounted) Navigator.pop(sheet);
-          if (context.mounted) showMessage(context, context.t('sos_sent'));
+          if (context.mounted) {
+            capture.play('voice_sos_sent_${LangScope.of(context).value}.mp3');
+            showMessage(context, context.t('sos_sent'));
+          }
         } on ApiException catch (e) {
           if (e.loggedOut) return onLoggedOut();
           if (sheet.mounted) showMessage(sheet, '${errorText(sheet, e)} ${sheet.t('sos_call_instead')}');

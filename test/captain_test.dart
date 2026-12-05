@@ -36,12 +36,16 @@ http.Response fail(String code, int status, [String? message]) =>
 /// Camera, AI and GPS stand-ins: every photo is a tiny PNG, one face, the odometer reads 52,140.
 final tinyPng = Uint8List.fromList(base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+/// Spoken-alert clips the app asked to play (item 8f).
+final played = <String>[];
+
 Capture fakeCapture({int faces = 1, String text = 'TRIP 0.0\n052140 km\n12:45', double? yaw = 30}) => Capture(
       photo: (context, {required selfie, required hintKey}) async => tinyPng,
       countFaces: (_) async => faces,
       faceYaw: (_) async => yaw, // the head-turn photo
       readText: (_) async => text,
       location: () async => (27.33, 88.61),
+      play: played.add,
     );
 
 /// A fake calls-v1 + captain-v1 server: OTP 123456 works for 9876543210.
@@ -402,7 +406,7 @@ void main() {
     final cap = fakeCapture();
     final api = Api(client: fakeServer(log: log), store: MemoryStore()..data['token'] = 'tok', base: 'https://x', captainBase: 'https://x');
     await tester.pumpWidget(CaptainApp(api: api, lang: Lang(), capture: Capture(photo: cap.photo, countFaces: cap.countFaces,
-        readText: cap.readText, location: cap.location, faceYaw: cap.faceYaw, positions: () => gps.stream)));
+        readText: cap.readText, location: cap.location, faceYaw: cap.faceYaw, positions: () => gps.stream, play: played.add)));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('car_alerts')), findsOneWidget); // logged by the car's GPS while the app was closed
     expect(find.textContaining('over the speed limit 2 time(s)'), findsOneWidget);
@@ -413,6 +417,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('safety_alert')), findsOneWidget);
     expect(find.text('44 km/h here. Limit 30 km/h.'), findsOneWidget);
+    expect(played.last, 'voice_slow_down_en.mp3'); // spoken too (item 8f)
     final ev = log.lastWhere((r) => r.url.path == '/safety/event');
     expect(jsonDecode(ev.body), allOf(containsPair('kind', 'speeding'), containsPair('speed', 44), containsPair('limit', 30), contains('at')));
     await tester.tap(find.byKey(const Key('safety_alert')));
@@ -796,6 +801,7 @@ void main() {
     final sos = jsonDecode(log.lastWhere((r) => r.url.path == '/sos').body) as Map;
     expect(sos, {'kind': 'breakdown', 'lat': 27.33, 'lng': 88.61});
     expect(find.text(kStrings['en']!['sos_sent']!), findsOneWidget);
+    expect(played.last, 'voice_sos_sent_en.mp3');
   });
 
   testWidgets('item 7: Wall — Home card, road alert, like, report, delete', (tester) async {
