@@ -2,6 +2,7 @@
 // The old app (lib/main.dart) stays untouched until launch day.
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
 
 import 'captain/api.dart';
 import 'captain/capture.dart';
@@ -13,6 +14,8 @@ import 'captain/theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting();
+  // Latin digits everywhere: counts, meters, times and phone numbers are all Latin, so dates match them in Nepali too.
+  DateFormat.useNativeDigitsByDefaultFor('ne', false);
   final lang = Lang();
   await lang.load();
   runApp(CaptainApp(api: Api(), lang: lang, capture: Capture.device()));

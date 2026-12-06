@@ -215,16 +215,6 @@ class _FloatingButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       _RoundButton(
-        key: const Key('voice'),
-        color: C.cyan,
-        icon: Icons.mic_none_rounded,
-        iconColor: C.ink,
-        label: context.t('voice'),
-        size: 60,
-        onTap: () => comingSoon(context),
-      ),
-      const SizedBox(height: 14),
-      _RoundButton(
         key: const Key('sos'),
         color: C.red,
         icon: Icons.emergency_share_rounded,

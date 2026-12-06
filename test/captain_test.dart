@@ -531,7 +531,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Namaste, Ashish'), findsOneWidget);
     expect(find.byKey(const Key('sos')), findsOneWidget);
-    expect(find.byKey(const Key('voice')), findsOneWidget);
+    expect(find.byKey(const Key('voice')), findsNothing); // item 8f is spoken alerts only, no voice commands
 
     // Today's trip on Home, then board / call / drop on Passengers.
     expect(find.text('SLG-GTK'), findsOneWidget);
