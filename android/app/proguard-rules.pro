@@ -47,3 +47,9 @@
 
 # Sometimes needed for WorkManager (used internally by FCM)
 -keep class androidx.work.impl.background.firebase.FirebaseJobService { *; }
+
+# ML Kit text recognition: optional script modules (Chinese/Devanagari/Japanese/Korean) are not bundled; suppress R8 missing-class errors
+-dontwarn com.google.mlkit.vision.text.chinese.**
+-dontwarn com.google.mlkit.vision.text.devanagari.**
+-dontwarn com.google.mlkit.vision.text.japanese.**
+-dontwarn com.google.mlkit.vision.text.korean.**
